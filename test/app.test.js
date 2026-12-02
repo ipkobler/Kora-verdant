@@ -135,12 +135,15 @@ test('source priority: what you typed beats your file, which beats what an agent
 });
 
 test('profile: validated fields, cleared with null, and only the summary’s person block reaches the agent', async t => {
-  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const a = await boot({ now: () => NOW, requireNotice: true }); t.after(a.close);
   const as = token({ now: NOW }), put = body => a.call('/api/profile', { as, method: 'PUT', body });
+  assert.equal((await put({ notice: false })).status, 400, 'the notice can only be accepted, not un-accepted');
+  assert.equal((await a.call('/tools/get_summary', { as: token({ now: NOW, agent: 'h', scopes: ['health:read'] }), method: 'POST', body: { args: {} } })).status, 403, 'agent tools stay shut until the notice is accepted');
+  assert.equal((await put({ notice: true })).json.profile.notice_at, new Date(NOW).toISOString());
   assert.equal((await put({ birth_year: 1850 })).status, 400); assert.equal((await put({ birth_year: 1985.5 })).status, 400);
   assert.equal((await put({ sex: 'robot' })).status, 400); assert.equal((await put({ persona: 'both' })).status, 400); assert.equal((await put({ cloud_analysis: 'yes' })).status, 400);
   const ok = (await put({ birth_year: 1985, sex: 'male', persona: 'female', height_cm: 180, cloud_analysis: true })).json.profile;
-  assert.deepEqual(ok, { units: 'kg', height_cm: 180, birth_year: 1985, sex: 'male', persona: 'female', cloud_analysis: true });
+  assert.deepEqual(ok, { units: 'kg', height_cm: 180, birth_year: 1985, sex: 'male', persona: 'female', cloud_analysis: true, notice_at: new Date(NOW).toISOString() });
   const sum = (await a.call('/tools/get_summary', { as: token({ now: NOW, agent: 'h', scopes: ['health:read'] }), method: 'POST', body: { args: {} } })).json;
   assert.deepEqual(sum.person, { units: 'kg', height_cm: 180, age: 41, sex: 'male' }, 'no persona or cloud setting in what the agent reads');
   assert.equal((await put({ sex: null, birth_year: null })).json.profile.sex, null);

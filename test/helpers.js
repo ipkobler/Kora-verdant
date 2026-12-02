@@ -14,7 +14,9 @@ export function token({ sub = 'dana', name = 'Dana', agent, scopes, aud = 'verda
 }
 export async function boot(opts = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'verdant-')), master = crypto.randomBytes(32);
-  const store = new Store({ dir, master }), server = createApp({ id: 'verdant', key: KEY, store, ...opts });
+  const store = new Store({ dir, master });
+  if (!opts.requireNotice) { const get = store.getProfile.bind(store); store.getProfile = sub => ({ notice_at: '2026-01-01T00:00:00.000Z', ...get(sub) }); }   // most tests aren't about the first-use notice
+  const server = createApp({ id: 'verdant', key: KEY, store, ...Object.fromEntries(Object.entries(opts).filter(([k]) => k !== 'requireNotice')) });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (path, { as = token(), method = 'GET', body, headers = {} } = {}) => {

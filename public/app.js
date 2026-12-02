@@ -150,4 +150,19 @@ async function privacy() {
       h('button', { class: 'danger', onclick: async () => { try { const r = await api('/api/me', 'DELETE', { confirm: confirmBox.value }); confirmBox.value = ''; msg.replaceChildren(note(`Deleted ${r.deleted} record${r.deleted === 1 ? '' : 's'}.`)); } catch (e) { msg.replaceChildren(note(e.message, true)); } } }, 'Delete everything')),
     h('section', {}, h('h2', {}, 'Recent activity'), h('p', { class: 'dim' }, 'Counts only. This log never holds your values.'), entries.length ? h('table', {}, ...entries.slice(0, 25).map(e => h('tr', {}, h('td', {}, fmtDate(e.at)), h('td', {}, `${e.action}${e.kind ? ' ' + e.kind : ''}${e.n != null ? ' ×' + e.n : ''}`), h('td', { class: 'dim' }, e.via)))) : h('p', { class: 'dim' }, 'Nothing yet.')));
 }
-go('overview');
+// First use: the person reads how their data is handled, and accepts, before anything else. Agent tools stay shut until then (the server enforces it).
+async function start() {
+  try {
+    const o = await api('/api/overview'); state.profile = o.profile;
+    if (!o.profile.notice_at) { tabs.replaceChildren(); const msg = h('div');
+      view.replaceChildren(h('section', {}, h('h2', {}, 'Before you start: how your health data is handled'),
+        h('p', {}, 'Verdant keeps your records encrypted on your own server, and only you can read them here.'),
+        h('p', {}, 'When you chat with your health assistant, some of your health data (weights, body measurements, trends) is processed by the AI service the assistant runs on. That is usually a cloud provider such as OpenAI, Google or Anthropic, depending on how your administrator set it up.'),
+        h('p', {}, 'KORA removes obvious personal details (names, addresses, phone numbers, emails, ID and card numbers) from what you type before it goes to a cloud service. This is a safety net and can miss things, so please don’t type identifying details yourself. Your records hold measurements, not your name or address.'),
+        h('p', { class: 'dim' }, 'Verdant is wellness support, not medicine. You can export or delete everything at any time under “You & privacy”.'),
+        h('button', { class: 'act', onclick: async () => { try { await api('/api/profile', 'PUT', { notice: true }); go('overview'); } catch (e) { msg.replaceChildren(note(e.message, true)); } } }, 'I understand, continue'), msg));
+      return; }
+  } catch { /* fall through: the tabs show their own errors */ }
+  go('overview');
+}
+start();

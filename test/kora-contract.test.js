@@ -52,6 +52,7 @@ test('Verdant with real KORA', { skip: have ? false : `no KORA checkout at ${KOR
     // the page and its assets arrive through KORA's sign-in, under /m/verdant/
     const page = await call(dana, '/m/verdant/');
     assert.equal(page.status, 200); assert.match(page.text, /\/m\/verdant\/app\.js/);
+    assert.equal((await call(dana, '/m/verdant/api/profile', { notice: true }, 'PUT')).status, 200); assert.equal((await call(blake, '/m/verdant/api/profile', { notice: true }, 'PUT')).status, 200);   // the first-use notice
     assert.equal((await call(dana, '/m/verdant/app.js')).status, 200); assert.equal((await call(dana, '/m/verdant/app.css')).status, 200);
     assert.notEqual((await call(null, '/m/verdant/')).status, 200, 'no KORA sign-in, no Verdant');
     assert.equal((await fetch(`${mbase}/api/overview`)).status, 401, 'straight to the module with no assertion');

@@ -39,7 +39,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
   const files = { '/app.js': ['application/javascript; charset=utf-8', 'app.js'], '/app.css': ['text/css; charset=utf-8', 'app.css'] };
   const readFile = name => readFileSync(join(PUBLIC, name), 'utf8');
 
-  const shape = p => ({ units: p.units || 'kg', height_cm: p.height_cm ?? null, birth_year: p.birth_year ?? null, sex: p.sex ?? null, persona: p.persona ?? null, cloud_analysis: p.cloud_analysis === true });
+  const shape = p => ({ units: p.units || 'kg', height_cm: p.height_cm ?? null, birth_year: p.birth_year ?? null, sex: p.sex ?? null, persona: p.persona ?? null, cloud_analysis: p.cloud_analysis === true, notice_at: p.notice_at ?? null });
   const view = (sub, kind, days, limit) => store.list(sub, { kind, since: days ? new Date(now() - days * DAYMS).toISOString() : undefined, limit });
 
   return http.createServer(async (req, res) => {
@@ -65,6 +65,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
         const spec = manifest.tools.find(t => t.name === tool);
         if (!spec) return send(res, 404, { error: 'No such tool.' });
         if (!who.agent || !spec.scopes.every(s => (who.scopes || []).includes(s))) return send(res, 403, { error: 'That scope hasn’t been agreed to.' });
+        if (!store.getProfile(sub).notice_at) return send(res, 403, { error: 'The person hasn’t read and accepted Verdant’s notice about cloud processing yet. Ask them to open Verdant and accept it; until then, don’t guess at their data.' });
         const args = JSON.parse((await readBody(req)) || '{}').args || {};
         if (tool === 'get_summary') { const s = summarize(view(sub, null, 120, 3000), { now: now(), profile: store.getProfile(sub) }); store.audit(sub, 'read', 'summary', null, 'agent'); return send(res, 200, s); }
         if (tool === 'list_records') {
@@ -114,7 +115,9 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
             || pick('birth_year', v => Number.isInteger(v) && v >= 1900 && v <= new Date(now()).getUTCFullYear(), 'Birth year doesn’t look right.')
             || pick('sex', v => ['female', 'male', 'other'].includes(v), 'sex must be female, male or other.')
             || pick('persona', v => ['female', 'male'].includes(v), 'persona must be female or male.')
-            || pick('cloud_analysis', v => typeof v === 'boolean', 'cloud_analysis must be true or false.');
+            || pick('cloud_analysis', v => typeof v === 'boolean', 'cloud_analysis must be true or false.')
+            || pick('notice', v => v === true, 'notice can only be accepted.', () => new Date(now()).toISOString());
+          if (next.notice !== undefined) { next.notice_at = next.notice; delete next.notice; }
           if (err) return bad(err);
           store.setProfile(sub, next); return send(res, 200, { ok: true, profile: shape(next) });
         }
