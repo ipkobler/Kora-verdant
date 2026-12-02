@@ -30,7 +30,7 @@ Verdant needs Node 22.13 or newer (it uses the built-in `node:sqlite`).
 |---|---|
 | `MODULE_KEY` | The one-time key KORA shows when you add the module |
 | `MODULE_ID` | Defaults to `verdant` |
-| `KORA_URL` | KORA's internal address, for example `http://kora:3000`. Verdant pairs itself at start |
+| `KORA_URL` | KORA's internal address, for example `http://kira-orb:8080`. Verdant pairs itself at start |
 | `DATA_DIR` | Where the database lives. `/data` in the container; give it its own volume |
 | `VERDANT_DATA_KEY` | The master encryption key, 64 hex characters (`openssl rand -hex 32`). Keep it apart from the database and back it up separately: **without it the data cannot be read** |
 | `PORT` | Defaults to 3000 |

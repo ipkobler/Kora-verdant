@@ -7,7 +7,7 @@ services:
     environment:
       MODULE_ID: verdant
       MODULE_KEY: ${VERDANT_MODULE_KEY}        # the one-time key KORA shows when you add the module
-      KORA_URL: http://kora:3000               # KORA's internal address
+      KORA_URL: http://kira-orb:8080               # KORA's internal address
       VERDANT_DATA_KEY: ${VERDANT_DATA_KEY}    # openssl rand -hex 32. Back it up apart from the data volume.
     volumes: [verdant-data:/data]
     networks: [agentnet]
