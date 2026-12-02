@@ -40,13 +40,13 @@ Release branch: `release/1.0-Apple`. Work branches are cut from it and merged ba
 | Release | Name | Theme |
 |---|---|---|
 | 1.0 | Apple | Foundation |
-| 2.0 | Beet | Connections |
-| 3.0 | Cherry | Labs and analysis |
-| 4.0 | Daikon | Food and meals |
-| 5.0 | Elderberry | Medications and alerts |
-| 6.0 | Fennel | (open) |
+| 1.1 | Beet | Connections |
+| 1.2 | Cherry | Labs and analysis |
+| 1.3 | Daikon | Food and meals |
+| 1.4 | Elderberry | Medications and alerts |
+| 1.5 | Fennel | (open) |
 
-Point releases keep the name (1.1 Apple, 1.2 Apple). That is a proposal and can be changed.
+The whole plan is Verdant release 1: 1.0 (Apple, current) through 1.5 (Fennel). Each step keeps its own name, and Verdant 2.0 isn't planned. Fixes between steps are 1.0.1, 1.1.1 and so on.
 
 ### Verdant 1.0 Apple — foundation
 - Pairs with KORA using the module key, SSO, on/off, per-person data.
@@ -55,24 +55,24 @@ Point releases keep the name (1.1 Apple, 1.2 Apple). That is a proposal and can 
 - Trend charts and a summary the agent can read (scope-gated).
 - Audit log, export and delete-my-data.
 
-### Verdant 2.0 Beet — connections and the body
+### Verdant 1.1 Beet — connections and the body
 - Google Health API sync (needs a Google Cloud project and OAuth client; a gating item, see §6).
 - Health Connect ingest from the KORA Android app.
 - The 3D body dashboard: a rotatable human model with regions mapped to metrics (weight/composition, heart rate, sleep, activity) and a tap-through to the data behind each region.
 - A fuller profile page: height, weight, waist, hip, neck and other body measurements, with a goal weight. (Apple already stores height, birth year, sex and kg or lb; Beet adds the page and the measurements.)
 - A units choice for the whole module: Metric (kg, cm) or Imperial (lb, feet and inches). Data is always stored in metric; only entry and display change, including CSV import and the charts.
 
-### Verdant 3.0 Cherry — labs and analysis
+### Verdant 1.2 Cherry — labs and analysis
 - Lab report entry: manual first, then PDF text extraction with mandatory review before anything is saved.
 - Scale and lab analysis through the fast lane on the approved cloud providers.
 - Questions such as supplements or low-impact exercise are handed to OpenClaw, with the safety rules above and clear "talk to your clinician" boundaries.
 
-### Verdant 4.0 Daikon — food
+### Verdant 1.3 Daikon — food
 - Diet and meal planning, eating styles, grocery lists.
 - Barcode scan through the Android app, with USDA first and Open Food Facts as a fallback, always showing the source and asking for confirmation.
 - Optional symptom diary, private by default.
 
-### Verdant 5.0 Elderberry — medications and alerts
+### Verdant 1.4 Elderberry — medications and alerts
 - Medication and supplement organizer with a review gate, refills, adherence history and "not recorded" rather than "missed".
 - Reminders through KORA push and calls; morning and evening briefings through the briefing hook.
 
