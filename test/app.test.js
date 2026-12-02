@@ -149,3 +149,10 @@ test('profile: validated fields, cleared with null, and only the summary’s per
   assert.equal((await put({ sex: null, birth_year: null })).json.profile.sex, null);
   assert.equal((await put({})).json.profile.height_cm, 180, 'unmentioned fields are left alone');
 });
+
+test('the manifest offers switch words KORA can use to open Verdant by voice', async () => {
+  const { manifestFor } = await import('../src/app.js');
+  const m = manifestFor('verdant');
+  assert.ok(m.switchWords.includes('talk about my health') && m.switchWords.includes('review my health data'));
+  assert.ok(m.switchWords.length <= 12 && m.switchWords.every(w => /^[\p{L}\p{N}][\p{L}\p{N} '\-]{1,58}$/u.test(w)));
+});

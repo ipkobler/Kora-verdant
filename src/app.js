@@ -17,6 +17,7 @@ const DAYMS = 86400000, PREVIEW_MS = 15 * 60000, MAX_BODY = 3 * 1024 * 1024;
 
 export const manifestFor = id => ({
   id, name: 'Verdant', version: '1.0.0-Apple', codename: 'Apple', contract: 'module-api/1',
+  switchWords: ['talk about my health', 'review my health data', 'my health data', 'my health', 'health records', 'open my health'],
   description: 'Health and wellness records: weight, body composition, sleep, heart rate and activity. Wellness support, not medicine.',
   scopes: [{ name: 'health:read', description: 'Read your health records and summary' }, { name: 'health:write', description: 'Add health records for you' }],
   tools: [
