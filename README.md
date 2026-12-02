@@ -20,7 +20,7 @@ The health and wellness module for [KORA](https://github.com/ipkobler/kora). Ver
 - **Encrypted at rest.** Every health value is sealed with AES-256-GCM using a key derived for that person from one master key, and bound to the person and kind of record, so a row copied to another person won't open. Day, kind and source stay readable so records can be found and de-duplicated.
 - **Audit by counts only.** The log holds actions and counts, never values.
 - **Imports are reviewed.** CSV rows go through the same validation as manual entry, and the preview expires after 15 minutes and belongs to the person who made it.
-- **No cloud.** Apple sends nothing anywhere. Analysis on cloud models arrives in 1.2 Cherry, per person, opt-in.
+- **No cloud.** Apple sends nothing anywhere. Analysis on cloud models arrives in 1.2, per person, opt-in.
 
 ## Run it
 
@@ -51,10 +51,10 @@ The agent instructions (one set for both personas) are in [docs/agent-instructio
 | Release | Name | Theme |
 |---|---|---|
 | 1.0 | Apple | Foundation (this release) |
-| 1.1 | Beet | Google Health sync, Health Connect from Android, the 3D body |
-| 1.2 | Cherry | Labs and analysis |
-| 1.3 | Daikon | Food and meals |
-| 1.4 | Elderberry | Medications and alerts |
-| 1.5 | Fennel | (open) |
+| 1.1 | Apple | Google Health sync, Health Connect from Android, the 3D body, profile page, metric or imperial |
+| 1.2 | Apple | Labs and analysis |
+| 1.3 | Apple | Food and meals |
+| 1.4 | Apple | Medications and alerts |
+| 1.5 | Apple | (open) |
 
-The whole plan is release 1: 1.0 Apple (current) through 1.5 Fennel. Each step keeps its name.
+The whole plan is release 1, 1.0 through 1.5. Names go with major releases only: all of 1.x is Apple, and a 2.0 would be Beet.
