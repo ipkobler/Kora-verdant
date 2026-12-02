@@ -82,7 +82,7 @@ export function mapCsv(text, opts = {}) {
     const day = new Date(local).toISOString().slice(0, 10);
     const byKind = {};
     for (const [key, i] of Object.entries(cols)) {
-      const raw = row[i]; if (raw === undefined || !String(raw).trim() || /^[-–—]+$/.test(String(raw).trim())) continue;
+      const raw = row[i]; if (raw === undefined || !String(raw).trim() || /^[-–—\s]+$/.test(String(raw).trim())) continue;
       let n = numOf(raw); if (!Number.isFinite(n)) { problems.push({ line, reason: `“${head[i]}” isn’t a number.` }); continue; }
       const [kind, field] = key.split('.');
       if (/^(kg|muscle_kg|bone_kg)$/.test(field)) { const lb = /lb|pound/i.test(head[i]) || (!/kg/i.test(head[i]) && unit === 'lb'); if (lb) n /= LB_PER_KG; }

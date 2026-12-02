@@ -8,6 +8,7 @@ import { join, dirname } from 'node:path';
 import { makeVerifier } from './assertion.js';
 import { KINDS, normalize } from './metrics.js';
 import { mapCsv } from './csv.js';
+import { xlsxToCsv } from './xlsx.js';
 import { summarize, DISCLAIMER } from './summary.js';
 import { RANK } from './store.js';
 
@@ -122,7 +123,9 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
         if (req.method === 'POST' && path === '/api/import/preview') {
           sweep();
           const mine = [...previews.values()].filter(p => p.sub === sub).length; if (mine >= 5) return send(res, 429, { error: 'Finish or wait out your other previews first.' });
-          const m = mapCsv(String(body.csv || ''), { unit: body.unit === 'lb' ? 'lb' : profile.units, dateOrder: ['mdy', 'dmy'].includes(body.dateOrder) ? body.dateOrder : undefined, tzOffsetMin: Number(body.tzOffsetMin), now: now() });
+          let csvText = String(body.csv || '');
+          if (body.xlsx) { try { csvText = xlsxToCsv(Buffer.from(String(body.xlsx), 'base64')); } catch (e) { return send(res, 400, { error: e.message }); } }
+          const m = mapCsv(csvText, { unit: body.unit === 'lb' ? 'lb' : profile.units, dateOrder: ['mdy', 'dmy'].includes(body.dateOrder) ? body.dateOrder : undefined, tzOffsetMin: Number(body.tzOffsetMin), now: now() });
           if (m.error) return send(res, 400, { error: m.error });
           const have = store.existing(sub, m.items.map(i => i.dkey));
           const keep = it => !have.has(it.dkey) || RANK.csv > RANK[have.get(it.dkey)], fresh = m.items.filter(keep), replaces = fresh.filter(i => have.has(i.dkey)).length;

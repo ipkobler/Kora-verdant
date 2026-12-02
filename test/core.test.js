@@ -77,3 +77,17 @@ test('summary: averages, change, resting-only heart rate, labelled BMI estimate'
   assert.equal(s.estimates.bmi.value, 24.7); assert.match(s.estimates.bmi.note, /Estimate/);
   assert.match(s.note, /not medicine/);
 });
+
+import { readFileSync as _rf } from 'node:fs';
+import { xlsxToCsv } from '../src/xlsx.js';
+import { mapCsv as _map } from '../src/csv.js';
+test('an Arboleaf .xlsx export is read like a CSV, with "- -" placeholders skipped', () => {
+  const csv = xlsxToCsv(_rf(new URL('./fixtures/arboleaf-sample.xlsx', import.meta.url)));
+  const m = _map(csv, { tzOffsetMin: 300, now: Date.parse('2026-12-02') });
+  assert.equal(m.unit, 'lb'); assert.equal(m.rows, 3); assert.deepEqual(m.problems.map(x => x.reason), ['Repeats an earlier row in this file.']);   // the second weighing a few seconds apart
+  assert.ok(m.items.some(i => i.kind === 'weight') && m.items.some(i => i.kind === 'body'));
+  assert.deepEqual(Object.keys(m.mapping).sort(), ['body.bmr_kcal', 'body.body_age', 'body.bone_kg', 'body.fat_pct', 'body.muscle_kg', 'body.protein_pct', 'body.visceral', 'body.water_pct', 'weight.kg']);
+});
+test('a file that is not an .xlsx is refused without crashing', () => {
+  assert.throws(() => xlsxToCsv(Buffer.from('not a zip at all')), /Excel/);
+});

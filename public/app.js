@@ -95,14 +95,16 @@ async function add() {
 // ---- CSV import with preview and confirm ----
 async function importTab() {
   const { profile } = await api('/api/overview'); state.profile = profile;
-  const file = h('input', { type: 'file', accept: '.csv,text/csv,text/plain', id: 'file' }), area = h('textarea', { id: 'csv', placeholder: 'Or paste the file’s contents here', 'aria-label': 'CSV text' });
+  const file = h('input', { type: 'file', accept: '.csv,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', id: 'file' }), area = h('textarea', { id: 'csv', placeholder: 'Or paste the file’s contents here', 'aria-label': 'CSV text' });
   const unit = h('select', { id: 'unit' }, [['', 'Weight unit: from the file'], ['kg', 'Weights are kg'], ['lb', 'Weights are lb']].map(([v, l]) => h('option', { value: v }, l)));
   const order = h('select', { id: 'order' }, [['', 'Date order: guess'], ['mdy', 'Month/day/year'], ['dmy', 'Day/month/year']].map(([v, l]) => h('option', { value: v }, l)));
   const out = h('div');
-  file.addEventListener('change', async () => { const f = file.files[0]; if (f) area.value = await f.text(); });
+  let xlsx = '';
+  file.addEventListener('change', async () => { const f = file.files[0]; xlsx = ''; if (!f) return;
+    if (/\.xlsx$/i.test(f.name)) { const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); xlsx = btoa(s); area.value = ''; area.placeholder = `Excel file ready: ${f.name}`; } else area.value = await f.text(); });
   const preview = async () => {
     try {
-      const p = await api('/api/import/preview', 'POST', { csv: area.value, unit: unit.value || undefined, dateOrder: order.value || undefined, tzOffsetMin: new Date().getTimezoneOffset() });
+      const p = await api('/api/import/preview', 'POST', { csv: xlsx ? undefined : area.value, xlsx: xlsx || undefined, unit: unit.value || undefined, dateOrder: order.value || undefined, tzOffsetMin: new Date().getTimezoneOffset() });
       const map = h('table', {}, h('tr', {}, h('th', {}, 'Your column'), h('th', {}, 'Becomes')), h('tr', {}, h('td', {}, p.dateColumn), h('td', {}, 'Date and time')), ...Object.entries(p.mapping).map(([k, col]) => h('tr', {}, h('td', {}, col), h('td', {}, k.replace('.', ': ').replaceAll('_', ' ')))));
       const rows = h('table', {}, h('tr', {}, h('th', {}, 'When'), h('th', {}, 'Record')), ...p.sample.map(r => h('tr', {}, h('td', {}, fmtDate(r.ts)), h('td', {}, `${KIND[r.kind]}: ${describe(r)}`))));
       const box = h('section', {}, h('h2', {}, 'Check before saving'),
@@ -114,7 +116,7 @@ async function importTab() {
       out.replaceChildren(box);
     } catch (e) { out.replaceChildren(note(e.message, true)); }
   };
-  view.replaceChildren(h('section', {}, h('h2', {}, 'Import a CSV file'), h('p', { class: 'dim' }, 'For example the export from your Arboleaf scale. You’ll see exactly what will be saved before anything is.'), h('label', { for: 'file' }, 'Choose a file'), file, area, h('div', { class: 'row' }, unit, order), h('button', { class: 'act', onclick: preview }, 'Preview'), out));
+  view.replaceChildren(h('section', {}, h('h2', {}, 'Import a file'), h('p', { class: 'dim' }, 'A CSV or Excel (.xlsx) file, for example the export from your Arboleaf scale. You’ll see exactly what will be saved before anything is.'), h('label', { for: 'file' }, 'Choose a file'), file, area, h('div', { class: 'row' }, unit, order), h('button', { class: 'act', onclick: preview }, 'Preview'), out));
 }
 
 // ---- records ----
