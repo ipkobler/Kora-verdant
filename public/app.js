@@ -98,6 +98,28 @@ async function add() {
   view.replaceChildren(h('section', {}, h('h2', {}, 'Add a record'), h('label', { for: 'kind' }, 'What are you recording?'), kindSel, when, fields, ctx, h('button', { class: 'act', onclick: save }, 'Save'), out));
 }
 
+// ---- phone: Health Connect, when this page runs inside the KORA Android app ----
+// The app exposes window.KoraAndroid { healthStatus(), healthRequest(), healthRead(days) } (each returns JSON text). Nothing is saved until the person confirms the preview.
+function phoneSection() {
+  const bridge = window.KoraAndroid; if (!bridge || typeof bridge.healthStatus !== 'function') return null;
+  const call = (fn, ...a) => { try { return JSON.parse(bridge[fn](...a) || '{}'); } catch { return { error: 'The phone didn’t answer.' }; } };
+  const out = h('div'), box = h('section', {}, h('h2', {}, 'From your phone'), out);
+  const days = h('select', { id: 'hcdays', 'aria-label': 'How far back' }, [[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days']].map(([v, l]) => h('option', { value: v, selected: v === 30 }, l)));
+  const draw = () => { const st = call('healthStatus');
+    if (!st.available) { out.replaceChildren(h('p', { class: 'dim' }, 'Health Connect isn’t available on this phone. Install or update it from the Play Store, then come back.')); return; }
+    if (!st.granted) { out.replaceChildren(h('p', {}, 'Let Verdant read your weight, body fat, resting heart rate, steps and sleep from Health Connect. Android asks you first, and you can switch any of them off later.'), h('button', { class: 'act', onclick: () => { bridge.healthRequest(); setTimeout(draw, 1500); } }, 'Connect Health Connect'), h('button', { class: 'ghost', onclick: draw }, 'I’ve allowed it')); return; }
+    out.replaceChildren(h('p', { class: 'dim' }, 'You’ll see what was found before anything is saved.'), days, h('button', { class: 'act', onclick: sync }, 'Read from Health Connect'), h('div', { id: 'hcout' })); };
+  const sync = async () => { const res = document.getElementById('hcout'); res.replaceChildren(h('p', { class: 'dim' }, 'Reading…'));
+    try { const r = call('healthRead', Number(days.value)); if (r.error) throw new Error(r.error); if (!r.records?.length) throw new Error('Health Connect had nothing new in that range.');
+      const p = await api('/api/import/device', 'POST', { records: r.records });
+      res.replaceChildren(h('p', {}, `${p.totals.new} new record${p.totals.new === 1 ? '' : 's'}${p.totals.replaces ? `, ${p.totals.replaces} that replace an agent’s entry` : ''}. ${p.totals.duplicates} already saved, ${p.totals.problems} skipped.`),
+        h('table', {}, h('tr', {}, h('th', {}, 'When'), h('th', {}, 'Record')), ...p.sample.map(x => h('tr', {}, h('td', {}, fmtDate(x.ts)), h('td', {}, `${KIND[x.kind]}: ${describe(x)}`)))),
+        h('button', { class: 'act', disabled: p.totals.new + p.totals.replaces === 0, onclick: async () => { try { const c = await api('/api/import/confirm', 'POST', { token: p.token }); res.replaceChildren(note(`Saved ${c.added} record${c.added === 1 ? '' : 's'}.`)); } catch (e) { res.replaceChildren(note(e.message, true)); } } }, 'Save these'),
+        h('button', { class: 'ghost', onclick: () => res.replaceChildren() }, 'Cancel'));
+    } catch (e) { res.replaceChildren(note(e.message, true)); } };
+  draw(); return box;
+}
+
 // ---- CSV import with preview and confirm ----
 async function importTab() {
   const { profile } = await api('/api/overview'); state.profile = profile;
@@ -122,7 +144,7 @@ async function importTab() {
       out.replaceChildren(box);
     } catch (e) { out.replaceChildren(note(e.message, true)); }
   };
-  view.replaceChildren(h('section', {}, h('h2', {}, 'Import a file'), h('p', { class: 'dim' }, 'A CSV or Excel (.xlsx) file, for example the export from your Arboleaf scale. You’ll see exactly what will be saved before anything is.'), h('label', { for: 'file' }, 'Choose a file'), file, area, h('div', { class: 'row' }, unit, order), h('button', { class: 'act', onclick: preview }, 'Preview'), out));
+  view.replaceChildren(h('section', {}, h('h2', {}, 'Import a file'), h('p', { class: 'dim' }, 'A CSV or Excel (.xlsx) file, for example the export from your Arboleaf scale. You’ll see exactly what will be saved before anything is.'), h('label', { for: 'file' }, 'Choose a file'), file, area, h('div', { class: 'row' }, unit, order), h('button', { class: 'act', onclick: preview }, 'Preview'), out), phoneSection());
 }
 
 // ---- records ----

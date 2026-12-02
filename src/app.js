@@ -140,11 +140,25 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
           return send(res, 200, { token, expiresInMin: 15, mapping: m.mapping, dateColumn: m.dateColumn, unit: m.unit, dateOrder: m.dateOrder, unmapped: m.unmapped, rows: m.rows,
             totals: { new: fresh.length - replaces, replaces, duplicates: m.items.length - fresh.length, problems: m.problems.length }, problems: m.problems.slice(0, 20), sample: shown });
         }
+        // records read from the phone's Health Connect (handed over by the KORA Android app): same preview-then-confirm rules as a file
+        if (req.method === 'POST' && path === '/api/import/device') {
+          sweep();
+          const mine = [...previews.values()].filter(p => p.sub === sub).length; if (mine >= 5) return send(res, 429, { error: 'Finish or wait out your other previews first.' });
+          const raw = Array.isArray(body.records) ? body.records : null; if (!raw || !raw.length) return send(res, 400, { error: 'Nothing to import.' });
+          if (raw.length > 5000) return send(res, 400, { error: 'That is too many records at once. Try a shorter range.' });
+          const items = [], seen = new Set(), problems = [];
+          raw.forEach((r, i) => { const o = normalize({ kind: r?.kind, ts: r?.ts, day: r?.day, context: r?.context, values: r?.values }, now()); if (!o.ok) { problems.push({ line: i + 1, reason: o.reason }); return; } if (!seen.has(o.item.dkey)) { seen.add(o.item.dkey); items.push(o.item); } });
+          const have = store.existing(sub, items.map(i => i.dkey));
+          const fresh = items.filter(it => !have.has(it.dkey) || RANK.health_connect > RANK[have.get(it.dkey)]), replaces = fresh.filter(i => have.has(i.dkey)).length;
+          const token = crypto.randomBytes(16).toString('base64url');
+          previews.set(token, { sub, items: fresh, source: 'health_connect', exp: now() + PREVIEW_MS });
+          return send(res, 200, { token, expiresInMin: 15, rows: raw.length, totals: { new: fresh.length - replaces, replaces, duplicates: items.length - fresh.length, problems: problems.length }, problems: problems.slice(0, 20), sample: fresh.slice(0, 15).map(i => ({ kind: i.kind, ts: i.ts, values: i.values })) });
+        }
         if (req.method === 'POST' && path === '/api/import/confirm') {
           sweep(); const p = previews.get(String(body.token || ''));
           if (!p || p.sub !== sub) return send(res, 404, { error: 'That preview has expired. Choose the file again.' });   // a preview belongs to the person who made it
           previews.delete(body.token);
-          const r = store.addMany(sub, p.items, 'csv');
+          const r = store.addMany(sub, p.items, p.source || 'csv');
           return send(res, 200, { ok: true, added: r.added, replaced: r.replaced, duplicates: r.duplicates });
         }
 

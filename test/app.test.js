@@ -171,3 +171,19 @@ test('1.1: body measurements are validated and summarised, and the unit system s
   assert.equal(o.summary.kinds.measure.metrics.waist_cm.latest, 101.5);
   assert.equal(o.summary.estimates.waist_to_height.value, 0.56);
 });
+
+test('1.1: records from the phone preview first, are validated, and rank like a file import', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const as = token({ now: NOW }), post = (p, body) => a.call(p, { as, method: 'POST', body });
+  const iso = NOW - 3600000;
+  assert.equal((await post('/api/import/device', { records: [] })).status, 400);
+  const pv = await post('/api/import/device', { records: [{ kind: 'weight', ts: iso, values: { kg: 90.2 } }, { kind: 'weight', ts: iso, values: { kg: 90.2 } }, { kind: 'weight', ts: iso + 1, values: { kg: 5 } }, { kind: 'activity', day: '2026-12-01', values: { steps: 8123 } }] });
+  assert.equal(pv.status, 200); assert.equal(pv.json.totals.new, 2); assert.equal(pv.json.totals.problems, 1);
+  assert.equal((await a.call('/api/records?kind=weight', { as })).json.records.length, 0, 'nothing is saved until confirmed');
+  assert.equal((await post('/api/import/confirm', { token: pv.json.token })).json.added, 2);
+  const rec = (await a.call('/api/records?kind=weight', { as })).json.records;
+  assert.equal(rec[0].source, 'health_connect');
+  await post('/api/records', { kind: 'weight', ts: iso, values: { kg: 91 } });   // a typed entry outranks the phone
+  const again = await post('/api/import/device', { records: [{ kind: 'weight', ts: iso, values: { kg: 90.2 } }] });
+  assert.equal(again.json.totals.new + again.json.totals.replaces, 0);
+});

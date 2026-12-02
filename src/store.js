@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { personKey, seal, open } from './crypto.js';
 
 // When two sources hold the same reading, the one the person is most sure of wins: they typed it > their device's file > the agent relayed it.
-export const RANK = { agent: 1, csv: 2, manual: 3 };
+export const RANK = { agent: 1, csv: 2, health_connect: 2, manual: 3 };
 
 export class Store {
   #db; #master; #keys = new Map();

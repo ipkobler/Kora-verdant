@@ -12,7 +12,7 @@ export const KINDS = {
   heart:    { label: 'Heart rate', daily: false, fields: { bpm: [25, 250, 0] }, required: ['bpm'], contexts: ['resting', 'active', 'other'] },
   activity: { label: 'Activity', daily: true, fields: { steps: [0, 100000, 0], active_minutes: [0, 1440, 0], calories: [0, 20000, 0] } },
 };
-export const SOURCES = ['manual', 'csv', 'agent'];
+export const SOURCES = ['manual', 'csv', 'health_connect', 'agent'];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const round = (n, d) => Math.round(n * 10 ** d) / 10 ** d;
 
