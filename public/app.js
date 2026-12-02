@@ -1,3 +1,7 @@
+// Follow KORA's theme: ?theme= on the frame address, and a message when the person switches it (same origin only).
+(() => { const set = t => { if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; };
+  set(new URLSearchParams(location.search).get('theme'));
+  addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.type === 'kora-theme') set(e.data.theme); }); })();
 // Verdant's page. Everything is built with the DOM and textContent: nothing from a file, a record or the server is ever put in as HTML.
 const P = document.querySelector('meta[name=prefix]').content, view = document.getElementById('view'), tabs = document.getElementById('tabs');
 const LB = 2.2046226218;
