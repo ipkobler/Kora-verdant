@@ -17,3 +17,4 @@ button.danger{background:transparent;color:var(--bad);border:1px solid var(--bad
 table{width:100%;border-collapse:collapse;font-size:.9rem}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
 svg.chart{width:100%;height:auto;background:var(--field);border-radius:8px}footer{color:var(--dim);font-size:.8rem;margin:18px 0}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1;min-width:120px}
+@media (max-width:600px){nav{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}nav button{flex:0 0 auto;white-space:nowrap}}
