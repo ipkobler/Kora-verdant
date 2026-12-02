@@ -16,14 +16,14 @@ const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const DAYMS = 86400000, PREVIEW_MS = 15 * 60000, MAX_BODY = 3 * 1024 * 1024;
 
 export const manifestFor = id => ({
-  id, name: 'Verdant', version: '1.0.0-Apple', codename: 'Apple', contract: 'module-api/1',
+  id, name: 'Verdant', version: '1.1.0-Apple', codename: 'Apple', contract: 'module-api/1',
   switchWords: ['talk about my health', 'review my health data', 'my health data', 'my health', 'health records', 'open my health'],
-  description: 'Health and wellness records: weight, body composition, sleep, heart rate and activity. Wellness support, not medicine.',
+  description: 'Health and wellness records: weight, body composition, body measurements, sleep, heart rate and activity. Wellness support, not medicine.',
   scopes: [{ name: 'health:read', description: 'Read your health records and summary' }, { name: 'health:write', description: 'Add health records for you' }],
   tools: [
     { name: 'get_summary', description: 'A summary of the person’s recent health records: latest values, 7 and 30 day averages and changes, with estimates labelled.', scopes: ['health:read'], parameters: { type: 'object', properties: {} } },
     { name: 'list_records', description: 'List the person’s records, newest first.', scopes: ['health:read'], parameters: { type: 'object', properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, days: { type: 'integer', minimum: 1, maximum: 365 }, limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
-    { name: 'add_record', description: 'Add one record for the person. weight {kg}; body {fat_pct, water_pct, muscle_kg, bone_kg, protein_pct, visceral, bmr_kcal, body_age}; sleep {minutes, deep_minutes, rem_minutes}; heart {bpm} with context resting|active|other; activity {steps, active_minutes, calories}. Weights are in kilograms. Only record what the person actually told you.', scopes: ['health:write'], parameters: { type: 'object', required: ['kind', 'values'], properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, values: { type: 'object' }, day: { type: 'string', maxLength: 10 }, context: { type: 'string', enum: ['resting', 'active', 'other'] } } } },
+    { name: 'add_record', description: 'Add one record for the person. weight {kg}; measure {waist_cm, hip_cm, chest_cm, neck_cm, thigh_cm, bicep_cm}; body {fat_pct, water_pct, muscle_kg, bone_kg, protein_pct, visceral, bmr_kcal, body_age}; sleep {minutes, deep_minutes, rem_minutes}; heart {bpm} with context resting|active|other; activity {steps, active_minutes, calories}. Weights are in kilograms. Only record what the person actually told you.', scopes: ['health:write'], parameters: { type: 'object', required: ['kind', 'values'], properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, values: { type: 'object' }, day: { type: 'string', maxLength: 10 }, context: { type: 'string', enum: ['resting', 'active', 'other'] } } } },
   ],
   ui: { entry: '/' }, health: '/health',
 });
@@ -40,7 +40,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
   const files = { '/app.js': ['application/javascript; charset=utf-8', 'app.js'], '/app.css': ['text/css; charset=utf-8', 'app.css'] };
   const readFile = name => readFileSync(join(PUBLIC, name), 'utf8');
 
-  const shape = p => ({ units: p.units || 'kg', height_cm: p.height_cm ?? null, birth_year: p.birth_year ?? null, sex: p.sex ?? null, persona: p.persona ?? null, cloud_analysis: p.cloud_analysis === true, notice_at: p.notice_at ?? null });
+  const shape = p => ({ units: p.units || 'kg', system: p.units === 'lb' ? 'imperial' : 'metric', height_cm: p.height_cm ?? null, birth_year: p.birth_year ?? null, sex: p.sex ?? null, persona: p.persona ?? null, cloud_analysis: p.cloud_analysis === true, notice_at: p.notice_at ?? null });
   const view = (sub, kind, days, limit) => store.list(sub, { kind, since: days ? new Date(now() - days * DAYMS).toISOString() : undefined, limit });
 
   return http.createServer(async (req, res) => {
@@ -111,6 +111,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
         if (req.method === 'PUT' && path === '/api/profile') {
           const next = { ...profile }, bad = msg => send(res, 400, { error: msg });
           const pick = (k, ok, msg, fix = x => x) => { if (body[k] === undefined) return ''; if (body[k] === null) { delete next[k]; return ''; } if (!ok(body[k])) return msg; next[k] = fix(body[k]); return ''; };
+          if (body.system !== undefined) { if (!['metric', 'imperial'].includes(body.system)) return bad('system must be metric or imperial.'); body.units = body.system === 'imperial' ? 'lb' : 'kg'; }
           const err = pick('units', v => ['kg', 'lb'].includes(v), 'units must be kg or lb.')
             || pick('height_cm', v => Number(v) >= 100 && Number(v) <= 250, 'Height should be between 100 and 250 cm.', v => Math.round(Number(v) * 10) / 10)
             || pick('birth_year', v => Number.isInteger(v) && v >= 1900 && v <= new Date(now()).getUTCFullYear(), 'Birth year doesn’t look right.')

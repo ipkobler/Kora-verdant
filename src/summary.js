@@ -3,7 +3,7 @@
 import { LB_PER_KG } from './metrics.js';
 export const DISCLAIMER = 'Wellness support, not medicine. Nothing here is a diagnosis. Estimates are labelled as estimates.';
 
-const MAIN = { weight: ['kg'], body: ['fat_pct', 'water_pct', 'muscle_kg'], sleep: ['minutes'], heart: ['bpm'], activity: ['steps', 'active_minutes'] };
+const MAIN = { weight: ['kg'], body: ['fat_pct', 'water_pct', 'muscle_kg'], measure: ['waist_cm', 'hip_cm'], sleep: ['minutes'], heart: ['bpm'], activity: ['steps', 'active_minutes'] };
 const avg = a => (a.length ? Math.round((a.reduce((s, x) => s + x, 0) / a.length) * 100) / 100 : null);
 const DAYMS = 86400000;
 
@@ -27,6 +27,8 @@ export function summarize(records, { now = Date.now(), profile = {}, units } = {
   const estimates = {};
   const kg = out.weight?.latest.values.kg;
   if (kg && profile.height_cm > 100 && profile.height_cm < 250) estimates.bmi = { value: Math.round((kg / (profile.height_cm / 100) ** 2) * 10) / 10, note: 'Estimate from your latest weight and height. A rough screening number, not a measure of health.' };
+  const waist = out.measure?.metrics.waist_cm?.latest;
+  if (waist && profile.height_cm > 100 && profile.height_cm < 250) estimates.waist_to_height = { value: Math.round((waist / profile.height_cm) * 100) / 100, note: 'Estimate: waist divided by height. A rough screening number, not a diagnosis.' };
   const person = { units: units || profile.units || 'kg', ...(profile.height_cm ? { height_cm: profile.height_cm } : {}), ...(profile.birth_year ? { age: new Date(now).getUTCFullYear() - profile.birth_year } : {}), ...(profile.sex ? { sex: profile.sex } : {}) };
   return { asOf: new Date(now).toISOString(), person, weightLb: kg ? Math.round(kg * LB_PER_KG * 10) / 10 : undefined, kinds: out, estimates, note: DISCLAIMER };
 }

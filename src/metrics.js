@@ -1,11 +1,13 @@
 // The one write path's rules: what each kind of record may hold, and how a raw entry becomes a clean one.
 // Weights are kept in kilograms; screens convert to the person's units.
 export const LB_PER_KG = 2.2046226218;
+export const CM_PER_IN = 2.54;
 const FUTURE_MS = 36 * 3600 * 1000, FLOOR = Date.UTC(2000, 0, 1);
 
 export const KINDS = {
   weight:   { label: 'Weight', fields: { kg: [20, 400, 2] }, required: ['kg'], daily: false },
   body:     { label: 'Body composition', daily: false, fields: { fat_pct: [2, 70, 1], water_pct: [20, 80, 1], muscle_kg: [5, 150, 2], bone_kg: [0.5, 10, 2], protein_pct: [5, 40, 1], visceral: [1, 60, 0], bmr_kcal: [500, 5000, 0], body_age: [5, 120, 0] } },
+  measure:  { label: 'Body measurements', daily: false, fields: { waist_cm: [30, 250, 1], hip_cm: [40, 250, 1], chest_cm: [40, 250, 1], neck_cm: [15, 80, 1], thigh_cm: [20, 150, 1], bicep_cm: [10, 80, 1] } },
   sleep:    { label: 'Sleep', daily: true, fields: { minutes: [0, 1440, 0], deep_minutes: [0, 1440, 0], rem_minutes: [0, 1440, 0] }, required: ['minutes'] },
   heart:    { label: 'Heart rate', daily: false, fields: { bpm: [25, 250, 0] }, required: ['bpm'], contexts: ['resting', 'active', 'other'] },
   activity: { label: 'Activity', daily: true, fields: { steps: [0, 100000, 0], active_minutes: [0, 1440, 0], calories: [0, 20000, 0] } },

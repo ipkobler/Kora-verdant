@@ -59,8 +59,8 @@ Names go with major releases only: all of 1.x is Apple, and the next major (2.0)
 - Google Health API sync (needs a Google Cloud project and OAuth client; a gating item, see §6).
 - Health Connect ingest from the KORA Android app.
 - The 3D body dashboard: a rotatable human model with regions mapped to metrics (weight/composition, heart rate, sleep, activity) and a tap-through to the data behind each region.
-- A fuller profile page: height, weight, waist, hip, neck and other body measurements, with a goal weight. (Apple 1.0 stores height, birth year, sex and kg or lb; 1.1 adds the page and the measurements.)
-- A units choice for the whole module: Metric (kg, cm) or Imperial (lb, feet and inches). Data is always stored in metric; only entry and display change, including CSV import and the charts.
+- **Done (1.1.0):** a fuller profile page: height, weight, waist, hip, neck and other body measurements, with a goal weight (the goal weight is still to come). (Apple 1.0 stores height, birth year, sex and kg or lb; 1.1 adds the page and the measurements.)
+- **Done (1.1.0):** a units choice for the whole module: Metric (kg, cm) or Imperial (lb, feet and inches). Data is always stored in metric; only entry and display change, including CSV import and the charts.
 
 ### Verdant 1.2 — labs and analysis
 - Lab report entry: manual first, then PDF text extraction with mandatory review before anything is saved.

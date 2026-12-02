@@ -143,7 +143,7 @@ test('profile: validated fields, cleared with null, and only the summary’s per
   assert.equal((await put({ birth_year: 1850 })).status, 400); assert.equal((await put({ birth_year: 1985.5 })).status, 400);
   assert.equal((await put({ sex: 'robot' })).status, 400); assert.equal((await put({ persona: 'both' })).status, 400); assert.equal((await put({ cloud_analysis: 'yes' })).status, 400);
   const ok = (await put({ birth_year: 1985, sex: 'male', persona: 'female', height_cm: 180, cloud_analysis: true })).json.profile;
-  assert.deepEqual(ok, { units: 'kg', height_cm: 180, birth_year: 1985, sex: 'male', persona: 'female', cloud_analysis: true, notice_at: new Date(NOW).toISOString() });
+  assert.deepEqual(ok, { units: 'kg', system: 'metric', height_cm: 180, birth_year: 1985, sex: 'male', persona: 'female', cloud_analysis: true, notice_at: new Date(NOW).toISOString() });
   const sum = (await a.call('/tools/get_summary', { as: token({ now: NOW, agent: 'h', scopes: ['health:read'] }), method: 'POST', body: { args: {} } })).json;
   assert.deepEqual(sum.person, { units: 'kg', height_cm: 180, age: 41, sex: 'male' }, 'no persona or cloud setting in what the agent reads');
   assert.equal((await put({ sex: null, birth_year: null })).json.profile.sex, null);
@@ -155,4 +155,19 @@ test('the manifest offers switch words KORA can use to open Verdant by voice', a
   const m = manifestFor('verdant');
   assert.ok(m.switchWords.includes('talk about my health') && m.switchWords.includes('review my health data'));
   assert.ok(m.switchWords.length <= 12 && m.switchWords.every(w => /^[\p{L}\p{N}][\p{L}\p{N} '\-]{1,58}$/u.test(w)));
+});
+
+test('1.1: body measurements are validated and summarised, and the unit system switches weight units', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const as = token({ now: NOW }), post = body => a.call('/api/records', { as, method: 'POST', body });
+  assert.equal((await post({ kind: 'measure', values: { waist_cm: 5 } })).status, 400, 'out-of-range waist is refused');
+  assert.equal((await post({ kind: 'measure', values: { belly: 90 } })).status, 400, 'unknown field is refused');
+  assert.equal((await post({ kind: 'measure', ts: new Date(NOW - 1000).toISOString(), values: { waist_cm: 101.5, hip_cm: 110 } })).status, 201);
+  const put = body => a.call('/api/profile', { as, method: 'PUT', body });
+  assert.equal((await put({ system: 'nope' })).status, 400);
+  assert.equal((await put({ system: 'imperial', height_cm: 180 })).json.profile.units, 'lb');
+  assert.equal((await put({ system: 'metric' })).json.profile.system, 'metric');
+  const o = (await a.call('/api/overview', { as })).json;
+  assert.equal(o.summary.kinds.measure.metrics.waist_cm.latest, 101.5);
+  assert.equal(o.summary.estimates.waist_to_height.value, 0.56);
 });
