@@ -31,15 +31,15 @@ async function go(tab) { state.tab = tab; renderTabs(); view.replaceChildren(h('
 function chart(points, label) {
   const NS = 'http://www.w3.org/2000/svg', W = 640, H = 220, m = { l: 44, r: 12, t: 12, b: 26 };
   const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'chart'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `${label} over time`);
-  const el = (n, a, t) => { const e = document.createElementNS(NS, n); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (t) e.textContent = t; svg.append(e); return e; };
-  if (points.length < 2) { el('text', { x: W / 2, y: H / 2, fill: '#8fa8c4', 'text-anchor': 'middle' }, 'Add at least two records to see a trend.'); return svg; }
+  const el = (n, a, t) => { const e = document.createElementNS(NS, n); for (const [k, v] of Object.entries(a)) { if (/^var\(/.test(v)) e.style.setProperty(k, v); else e.setAttribute(k, v); } if (t) e.textContent = t; svg.append(e); return e; };
+  if (points.length < 2) { el('text', { x: W / 2, y: H / 2, fill: 'var(--dim)', 'text-anchor': 'middle' }, 'Add at least two records to see a trend.'); return svg; }
   const xs = points.map(p => p.t), ys = points.map(p => p.v), x0 = Math.min(...xs), x1 = Math.max(...xs);
   let y0 = Math.min(...ys), y1 = Math.max(...ys); if (y0 === y1) { y0 -= 1; y1 += 1; } const pad = (y1 - y0) * 0.1; y0 -= pad; y1 += pad;
   const X = t => m.l + (x1 === x0 ? 0 : (t - x0) / (x1 - x0)) * (W - m.l - m.r), Y = v => H - m.b - ((v - y0) / (y1 - y0)) * (H - m.t - m.b);
-  for (let i = 0; i <= 3; i++) { const v = y0 + ((y1 - y0) * i) / 3, y = Y(v); el('line', { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: '#1d3550' }); el('text', { x: m.l - 6, y: y + 4, fill: '#8fa8c4', 'font-size': 11, 'text-anchor': 'end' }, v.toFixed(v > 100 ? 0 : 1)); }
-  for (const t of [x0, x1]) el('text', { x: X(t), y: H - 6, fill: '#8fa8c4', 'font-size': 11, 'text-anchor': t === x0 ? 'start' : 'end' }, new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }));
-  el('polyline', { points: points.map(p => `${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' '), fill: 'none', stroke: '#4ad295', 'stroke-width': 2 });
-  for (const p of points) el('circle', { cx: X(p.t), cy: Y(p.v), r: 3, fill: '#4ad295' });
+  for (let i = 0; i <= 3; i++) { const v = y0 + ((y1 - y0) * i) / 3, y = Y(v); el('line', { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: 'var(--line)' }); el('text', { x: m.l - 6, y: y + 4, fill: 'var(--dim)', 'font-size': 11, 'text-anchor': 'end' }, v.toFixed(v > 100 ? 0 : 1)); }
+  for (const t of [x0, x1]) el('text', { x: X(t), y: H - 6, fill: 'var(--dim)', 'font-size': 11, 'text-anchor': t === x0 ? 'start' : 'end' }, new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }));
+  el('polyline', { points: points.map(p => `${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' '), fill: 'none', stroke: 'var(--ok)', 'stroke-width': 2 });
+  for (const p of points) el('circle', { cx: X(p.t), cy: Y(p.v), r: 3, fill: 'var(--ok)' });
   return svg;
 }
 async function overview() {
