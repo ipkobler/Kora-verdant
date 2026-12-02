@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { boot, token } from './helpers.js';
+
+const NOW = Date.parse('2026-12-02T12:00:00Z');
+const W = (kg, day) => ({ kind: 'weight', ts: `${day}T07:00:00Z`, day, values: { kg } });
+
+test('identity: no token, wrong audience, wrong key, expired and forged tokens are all refused', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const at = { now: NOW };
+  assert.equal((await a.call('/api/overview', { as: null })).status, 401);
+  assert.equal((await a.call('/api/overview', { as: token({ ...at, aud: 'other' }) })).status, 401);
+  assert.equal((await a.call('/api/overview', { as: token({ ...at, key: 'kmk_other' }) })).status, 401);
+  assert.equal((await a.call('/api/overview', { as: token({ now: NOW - 300000 }) })).status, 401, 'expired');
+  const p = token(at).split('.'), body = JSON.parse(Buffer.from(p[1], 'base64url')); body.sub = 'blake';
+  assert.equal((await a.call('/api/overview', { as: `${p[0]}.${Buffer.from(JSON.stringify(body)).toString('base64url')}.${p[2]}` })).status, 401, 'tampered sub');
+  assert.equal((await a.call('/api/overview', { as: token(at) })).status, 200);
+  assert.equal((await a.call('/manifest.json', { as: null })).json.codename, 'Apple', 'manifest is open to KORA inside the network');
+});
+
+test('people are kept apart, and a forged header or query changes nothing', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const dana = token({ sub: 'dana', now: NOW }), blake = token({ sub: 'blake', now: NOW });
+  assert.equal((await a.call('/api/records', { as: dana, method: 'POST', body: W(82, '2026-12-01') })).status, 201);
+  assert.equal((await a.call('/api/records?sub=dana', { as: blake, headers: { 'x-user': 'dana', 'x-kora-sub': 'dana' } })).json.records.length, 0);
+  assert.equal((await a.call('/api/records', { as: dana })).json.records.length, 1);
+  const id = (await a.call('/api/records', { as: dana })).json.records[0].id;
+  assert.equal((await a.call(`/api/records/${id}`, { as: blake, method: 'DELETE', body: {} })).status, 404, 'Blake can’t delete Dana’s record');
+  assert.equal((await a.call(`/api/records/${id}`, { as: dana, method: 'DELETE', body: {} })).status, 200);
+});
+
+test('manual entry validates, de-duplicates and shows up in the overview', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const as = token({ now: NOW });
+  assert.equal((await a.call('/api/records', { as, method: 'POST', body: { kind: 'weight', values: { kg: 5 } } })).status, 400);
+  assert.equal((await a.call('/api/records', { as, method: 'POST', body: W(82, '2026-12-01') })).status, 201);
+  assert.equal((await a.call('/api/records', { as, method: 'POST', body: W(82.5, '2026-12-01') })).status, 409, 'same time');
+  await a.call('/api/profile', { as, method: 'PUT', body: { units: 'lb', height_cm: 180 } });
+  const o = (await a.call('/api/overview', { as })).json;
+  assert.equal(o.summary.kinds.weight.latest.values.kg, 82); assert.equal(o.profile.units, 'lb'); assert.ok(o.summary.estimates.bmi);
+  assert.equal((await a.call('/api/profile', { as, method: 'PUT', body: { units: 'stone' } })).status, 400);
+  assert.equal((await a.call('/api/profile', { as, method: 'PUT', body: { height_cm: 20 } })).status, 400);
+});
+
+test('API changes need JSON, so a cross-site form can’t make them', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const r = await fetch(`${a.base}/api/records`, { method: 'POST', headers: { 'x-kora-assertion': token({ now: NOW }), 'content-type': 'application/x-www-form-urlencoded' }, body: 'kind=weight' });
+  assert.equal(r.status, 415);
+});
+
+test('csv import: nothing saved until confirm, repeats skipped, a preview belongs to its owner', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const dana = token({ sub: 'dana', now: NOW }), blake = token({ sub: 'blake', now: NOW });
+  const csv = 'Time,Weight(kg),Body Fat(%)\n2026-11-30 07:10,82.4,21.3\n2026-11-29 07:10,82.9,21.5\nbad,1,2\n';
+  const pv = (await a.call('/api/import/preview', { as: dana, method: 'POST', body: { csv, tzOffsetMin: 0 } })).json;
+  assert.equal(pv.totals.new, 4); assert.equal(pv.totals.problems, 1); assert.equal(pv.sample.length, 4);
+  assert.equal((await a.call('/api/records', { as: dana })).json.records.length, 0, 'preview saves nothing');
+  assert.equal((await a.call('/api/import/confirm', { as: blake, method: 'POST', body: { token: pv.token } })).status, 404, 'Blake can’t confirm Dana’s preview');
+  assert.equal((await a.call('/api/import/confirm', { as: dana, method: 'POST', body: { token: pv.token } })).json.added, 4);
+  assert.equal((await a.call('/api/import/confirm', { as: dana, method: 'POST', body: { token: pv.token } })).status, 404, 'a preview can be used once');
+  const again = (await a.call('/api/import/preview', { as: dana, method: 'POST', body: { csv, tzOffsetMin: 0 } })).json;
+  assert.equal(again.totals.new, 0); assert.equal(again.totals.duplicates, 4, 're-importing the same file adds nothing');
+  assert.equal((await a.call('/api/import/preview', { as: dana, method: 'POST', body: { csv: 'nothing useful' } })).status, 400);
+});
+
+test('csv preview expires', async t => {
+  let clock = NOW; const a = await boot({ now: () => clock }); t.after(a.close);
+  const as = () => token({ now: clock });
+  const pv = (await a.call('/api/import/preview', { as: as(), method: 'POST', body: { csv: 'Date,Weight(kg)\n2026-11-30,80\n' } })).json;
+  clock += 16 * 60000;
+  assert.equal((await a.call('/api/import/confirm', { as: as(), method: 'POST', body: { token: pv.token } })).status, 404);
+});
+
+test('tools: scope and agent are required, the agent sees only the token’s person', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const ag = (sub, scopes) => token({ sub, now: NOW, agent: 'verdant-agent', scopes });
+  const run = (tok, tool, args = {}) => a.call(`/tools/${tool}`, { as: tok, method: 'POST', body: { args } });
+  assert.equal((await run(token({ now: NOW }), 'get_summary')).status, 403, 'no agent in the token');
+  assert.equal((await run(ag('dana', []), 'get_summary')).status, 403, 'no scope agreed');
+  assert.equal((await run(ag('dana', ['health:read']), 'add_record', { kind: 'weight', values: { kg: 80 } })).status, 403, 'read scope can’t write');
+  assert.equal((await run(ag('dana', ['health:write']), 'add_record', { kind: 'weight', day: '2026-12-01', values: { kg: 80 } })).json.added, 1);
+  assert.equal((await run(ag('dana', ['health:write']), 'add_record', { kind: 'weight', values: { kg: 900 } })).status, 400);
+  const mine = (await run(ag('dana', ['health:read']), 'get_summary')).json;
+  assert.equal(mine.kinds.weight.latest.values.kg, 80); assert.match(mine.note, /not medicine/);
+  assert.deepEqual((await run(ag('blake', ['health:read']), 'get_summary')).json.kinds, {}, 'Blake’s agent sees nothing of Dana’s');
+  assert.equal((await run(ag('dana', ['health:read']), 'list_records', { days: 30 })).json.records[0].source, 'agent');
+  assert.equal((await run(ag('dana', ['health:read']), 'nope')).status, 404);
+});
+
+test('export, audit and delete-my-data', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const dana = token({ sub: 'dana', now: NOW }), blake = token({ sub: 'blake', now: NOW });
+  await a.call('/api/records', { as: dana, method: 'POST', body: W(82, '2026-12-01') });
+  await a.call('/api/records', { as: blake, method: 'POST', body: W(70, '2026-12-01') });
+  const ex = await a.call('/api/export', { as: dana });
+  assert.match(ex.headers.get('content-disposition'), /attachment/); assert.equal(ex.json.records.length, 1); assert.doesNotMatch(ex.text, /\b70\b/);
+  assert.equal((await a.call('/api/me', { as: dana, method: 'DELETE', body: {} })).status, 400, 'needs the typed confirmation');
+  assert.equal((await a.call('/api/me', { as: dana, method: 'DELETE', body: { confirm: 'delete my data' } })).json.deleted, 1);
+  assert.equal((await a.call('/api/records', { as: dana })).json.records.length, 0);
+  assert.equal((await a.call('/api/records', { as: blake })).json.records.length, 1, 'Blake’s data is untouched');
+  const log = (await a.call('/api/audit', { as: dana })).json.entries;
+  assert.deepEqual(log.map(e => e.action), ['wipe']);
+  assert.ok(log.every(e => !/82/.test(JSON.stringify(e))), 'the audit log never holds values');
+});
+
+test('the page: served with its prefix, a strict policy, and nothing without a token', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const page = await a.call('/', { as: token({ now: NOW }), headers: { 'x-forwarded-prefix': '/m/verdant' } });
+  assert.match(page.text, /href="\/m\/verdant\/app\.css"/); assert.match(page.text, /not medicine/);
+  assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
+  const evil = await a.call('/', { as: token({ now: NOW }), headers: { 'x-forwarded-prefix': '"><script>x</script>' } });
+  assert.doesNotMatch(evil.text, /<script>x/, 'the prefix is cleaned');
+  assert.equal((await a.call('/', { as: null })).status, 401); assert.equal((await a.call('/app.js', { as: null })).status, 401);
+  assert.equal((await a.call('/app.js', { as: token({ now: NOW }) })).status, 200);
+});
+
+test('source priority: what you typed beats your file, which beats what an agent relayed', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const as = token({ now: NOW }), ag = token({ now: NOW, agent: 'h', scopes: ['health:write', 'health:read'] });
+  const agentAdd = kg => a.call('/tools/add_record', { as: ag, method: 'POST', body: { args: { kind: 'weight', day: '2026-12-01', values: { kg } } } });
+  const csv = 'Date,Weight(kg)\n2026-12-01,81\n', day = '2026-12-01';
+  // the agent relays 80 for the day; a file with 81 would replace it
+  assert.equal((await a.call('/api/records', { as, method: 'POST', body: { kind: 'weight', ts: `${day}T12:00:00Z`, values: { kg: 80 } } })).status, 201);
+  await a.call('/api/me', { as, method: 'DELETE', body: { confirm: 'delete my data' } });
+  assert.equal((await agentAdd(80)).json.added, 1);
+  const pv = (await a.call('/api/import/preview', { as, method: 'POST', body: { csv, tzOffsetMin: 0 } })).json;
+  assert.equal(pv.totals.replaces, 1); assert.equal(pv.totals.new, 0);
+  assert.equal((await a.call('/api/import/confirm', { as, method: 'POST', body: { token: pv.token } })).json.replaced, 1);
+  let recs = (await a.call('/api/records', { as })).json.records; assert.deepEqual([recs.length, recs[0].source, recs[0].values.kg], [1, 'csv', 81]);
+  assert.equal((await agentAdd(79)).json.duplicate, true, 'an agent never overwrites'); // same minute as the file's noon reading
+  const typed = await a.call('/api/records', { as, method: 'POST', body: { kind: 'weight', ts: '2026-12-01T12:00:00Z', values: { kg: 82 } } });
+  assert.equal(typed.status, 201); assert.equal(typed.json.replaced, true);
+  const again = (await a.call('/api/import/preview', { as, method: 'POST', body: { csv, tzOffsetMin: 0 } })).json;
+  assert.equal(again.totals.duplicates, 1, 'a file can’t overwrite what you typed'); recs = (await a.call('/api/records', { as })).json.records; assert.equal(recs[0].values.kg, 82);
+});
+
+test('profile: validated fields, cleared with null, and only the summary’s person block reaches the agent', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const as = token({ now: NOW }), put = body => a.call('/api/profile', { as, method: 'PUT', body });
+  assert.equal((await put({ birth_year: 1850 })).status, 400); assert.equal((await put({ birth_year: 1985.5 })).status, 400);
+  assert.equal((await put({ sex: 'robot' })).status, 400); assert.equal((await put({ persona: 'both' })).status, 400); assert.equal((await put({ cloud_analysis: 'yes' })).status, 400);
+  const ok = (await put({ birth_year: 1985, sex: 'male', persona: 'female', height_cm: 180, cloud_analysis: true })).json.profile;
+  assert.deepEqual(ok, { units: 'kg', height_cm: 180, birth_year: 1985, sex: 'male', persona: 'female', cloud_analysis: true });
+  const sum = (await a.call('/tools/get_summary', { as: token({ now: NOW, agent: 'h', scopes: ['health:read'] }), method: 'POST', body: { args: {} } })).json;
+  assert.deepEqual(sum.person, { units: 'kg', height_cm: 180, age: 41, sex: 'male' }, 'no persona or cloud setting in what the agent reads');
+  assert.equal((await put({ sex: null, birth_year: null })).json.profile.sex, null);
+  assert.equal((await put({})).json.profile.height_cm, 180, 'unmentioned fields are left alone');
+});

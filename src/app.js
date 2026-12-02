@@ -1,0 +1,154 @@
+// Verdant's HTTP surface: Module API v1 plus the person's own pages and API. Every route below the open ones requires KORA's
+// signed assertion, and everything is keyed by the token's `sub`: no header, query or body field is ever believed about who is asking.
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join, dirname } from 'node:path';
+import { makeVerifier } from './assertion.js';
+import { KINDS, normalize } from './metrics.js';
+import { mapCsv } from './csv.js';
+import { summarize, DISCLAIMER } from './summary.js';
+import { RANK } from './store.js';
+
+const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const DAYMS = 86400000, PREVIEW_MS = 15 * 60000, MAX_BODY = 3 * 1024 * 1024;
+
+export const manifestFor = id => ({
+  id, name: 'Verdant', version: '1.0.0-Apple', codename: 'Apple', contract: 'module-api/1',
+  description: 'Health and wellness records: weight, body composition, sleep, heart rate and activity. Wellness support, not medicine.',
+  scopes: [{ name: 'health:read', description: 'Read your health records and summary' }, { name: 'health:write', description: 'Add health records for you' }],
+  tools: [
+    { name: 'get_summary', description: 'A summary of the person’s recent health records: latest values, 7 and 30 day averages and changes, with estimates labelled.', scopes: ['health:read'], parameters: { type: 'object', properties: {} } },
+    { name: 'list_records', description: 'List the person’s records, newest first.', scopes: ['health:read'], parameters: { type: 'object', properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, days: { type: 'integer', minimum: 1, maximum: 365 }, limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
+    { name: 'add_record', description: 'Add one record for the person. weight {kg}; body {fat_pct, water_pct, muscle_kg, bone_kg, protein_pct, visceral, bmr_kcal, body_age}; sleep {minutes, deep_minutes, rem_minutes}; heart {bpm} with context resting|active|other; activity {steps, active_minutes, calories}. Weights are in kilograms. Only record what the person actually told you.', scopes: ['health:write'], parameters: { type: 'object', required: ['kind', 'values'], properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, values: { type: 'object' }, day: { type: 'string', maxLength: 10 }, context: { type: 'string', enum: ['resting', 'active', 'other'] } } } },
+  ],
+  ui: { entry: '/' }, health: '/health',
+});
+
+const send = (res, status, body, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(body)); };
+const readBody = req => new Promise((resolve, reject) => { let n = 0; const b = []; req.on('data', d => { n += d.length; if (n > MAX_BODY) { reject(new Error('too large')); req.destroy(); } else b.push(d); }); req.on('end', () => resolve(Buffer.concat(b).toString('utf8'))); req.on('error', reject); });
+const prefixOf = req => String(req.headers['x-forwarded-prefix'] || '').replace(/[^\w/-]/g, '').replace(/\/+$/, '');
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+export function createApp({ id = 'verdant', key = '', store, now = () => Date.now() }) {
+  const verify = makeVerifier({ id, key }), manifest = manifestFor(id);
+  const previews = new Map();   // token -> { sub, items, source, exp }
+  const sweep = () => { for (const [t, p] of previews) if (p.exp < now()) previews.delete(t); };
+  const files = { '/app.js': ['application/javascript; charset=utf-8', 'app.js'], '/app.css': ['text/css; charset=utf-8', 'app.css'] };
+  const readFile = name => readFileSync(join(PUBLIC, name), 'utf8');
+
+  const shape = p => ({ units: p.units || 'kg', height_cm: p.height_cm ?? null, birth_year: p.birth_year ?? null, sex: p.sex ?? null, persona: p.persona ?? null, cloud_analysis: p.cloud_analysis === true });
+  const view = (sub, kind, days, limit) => store.list(sub, { kind, since: days ? new Date(now() - days * DAYMS).toISOString() : undefined, limit });
+
+  return http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://x'), path = url.pathname;
+    try {
+      if (req.method === 'GET' && path === '/manifest.json') return send(res, 200, manifest);
+      if (req.method === 'GET' && path === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
+
+      const who = verify(req.headers['x-kora-assertion'], now());
+      if (!who) return send(res, 401, { error: 'A valid KORA assertion is required.' });
+      const sub = who.sub;
+
+      if (req.method === 'GET' && path === '/') {
+        const html = readFile('index.html').replaceAll('__PREFIX__', prefixOf(req)).replace('__NAME__', '');
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+        return res.end(html);
+      }
+      if (req.method === 'GET' && files[path]) { res.writeHead(200, { 'content-type': files[path][0], 'content-security-policy': CSP, 'x-content-type-options': 'nosniff' }); return res.end(readFile(files[path][1])); }
+
+      // ---- tools: an agent acts for the person in the token, with only the scopes they agreed to ----
+      const tool = /^\/tools\/([a-z][a-z0-9_]*)$/.exec(path)?.[1];
+      if (req.method === 'POST' && tool) {
+        const spec = manifest.tools.find(t => t.name === tool);
+        if (!spec) return send(res, 404, { error: 'No such tool.' });
+        if (!who.agent || !spec.scopes.every(s => (who.scopes || []).includes(s))) return send(res, 403, { error: 'That scope hasn’t been agreed to.' });
+        const args = JSON.parse((await readBody(req)) || '{}').args || {};
+        if (tool === 'get_summary') { const s = summarize(view(sub, null, 120, 3000), { now: now(), profile: store.getProfile(sub) }); store.audit(sub, 'read', 'summary', null, 'agent'); return send(res, 200, s); }
+        if (tool === 'list_records') {
+          if (args.kind && !KINDS[args.kind]) return send(res, 400, { error: 'Unknown kind.' });
+          const rs = view(sub, args.kind, Math.min(Math.max(args.days | 0 || 30, 1), 365), Math.min(Math.max(args.limit | 0 || 30, 1), 100));
+          store.audit(sub, 'read', args.kind || 'all', rs.length, 'agent');
+          return send(res, 200, { records: rs.map(r => ({ kind: r.kind, ts: r.ts, day: r.day, source: r.source, values: r.values })), note: DISCLAIMER });
+        }
+        if (tool === 'add_record') {
+          const out = normalize({ kind: args.kind, day: args.day, context: args.context, values: args.values }, now());
+          if (!out.ok) return send(res, 400, { error: out.reason });
+          const r = store.addMany(sub, [out.item], 'agent', 'agent');
+          return send(res, 200, { ok: true, added: r.added, duplicate: r.duplicates > 0 });   // an agent never overwrites what the person or their device recorded
+        }
+      }
+
+      // ---- the person's own API ----
+      if (path.startsWith('/api/')) {
+        const json = /^application\/json/i.test(String(req.headers['content-type'] || ''));
+        if (req.method !== 'GET' && !json) return send(res, 415, { error: 'Send JSON.' });   // a plain cross-site form can't make this request
+        const body = req.method === 'GET' ? {} : JSON.parse((await readBody(req)) || '{}');
+        const profile = store.getProfile(sub);
+
+        if (req.method === 'GET' && path === '/api/overview') {
+          const s = summarize(view(sub, null, 120, 3000), { now: now(), profile });
+          return send(res, 200, { name: who.name || '', profile: shape(profile), counts: store.counts(sub), summary: s, note: DISCLAIMER });
+        }
+        if (req.method === 'GET' && path === '/api/records') {
+          const kind = url.searchParams.get('kind') || undefined; if (kind && !KINDS[kind]) return send(res, 400, { error: 'Unknown kind.' });
+          const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 90, 1), 3650);
+          return send(res, 200, { records: view(sub, kind, days, Math.min(Number(url.searchParams.get('limit')) || 1000, 5000)) });
+        }
+        if (req.method === 'POST' && path === '/api/records') {
+          const out = normalize({ kind: body.kind, ts: body.ts, day: body.day, context: body.context, values: body.values }, now());
+          if (!out.ok) return send(res, 400, { error: out.reason });
+          const r = store.addMany(sub, [out.item], 'manual');
+          return r.added || r.replaced ? send(res, 201, { ok: true, id: r.ids[0], replaced: r.replaced > 0 }) : send(res, 409, { error: 'You already have a record for that time.' });
+        }
+        const del = /^\/api\/records\/([\w-]{8,64})$/.exec(path);
+        if (req.method === 'DELETE' && del) return store.remove(sub, del[1]) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'No such record.' });
+
+        if (req.method === 'PUT' && path === '/api/profile') {
+          const next = { ...profile }, bad = msg => send(res, 400, { error: msg });
+          const pick = (k, ok, msg, fix = x => x) => { if (body[k] === undefined) return ''; if (body[k] === null) { delete next[k]; return ''; } if (!ok(body[k])) return msg; next[k] = fix(body[k]); return ''; };
+          const err = pick('units', v => ['kg', 'lb'].includes(v), 'units must be kg or lb.')
+            || pick('height_cm', v => Number(v) >= 100 && Number(v) <= 250, 'Height should be between 100 and 250 cm.', v => Math.round(Number(v) * 10) / 10)
+            || pick('birth_year', v => Number.isInteger(v) && v >= 1900 && v <= new Date(now()).getUTCFullYear(), 'Birth year doesn’t look right.')
+            || pick('sex', v => ['female', 'male', 'other'].includes(v), 'sex must be female, male or other.')
+            || pick('persona', v => ['female', 'male'].includes(v), 'persona must be female or male.')
+            || pick('cloud_analysis', v => typeof v === 'boolean', 'cloud_analysis must be true or false.');
+          if (err) return bad(err);
+          store.setProfile(sub, next); return send(res, 200, { ok: true, profile: shape(next) });
+        }
+
+        // CSV import: preview first, nothing is saved until the person confirms
+        if (req.method === 'POST' && path === '/api/import/preview') {
+          sweep();
+          const mine = [...previews.values()].filter(p => p.sub === sub).length; if (mine >= 5) return send(res, 429, { error: 'Finish or wait out your other previews first.' });
+          const m = mapCsv(String(body.csv || ''), { unit: body.unit === 'lb' ? 'lb' : profile.units, dateOrder: ['mdy', 'dmy'].includes(body.dateOrder) ? body.dateOrder : undefined, tzOffsetMin: Number(body.tzOffsetMin), now: now() });
+          if (m.error) return send(res, 400, { error: m.error });
+          const have = store.existing(sub, m.items.map(i => i.dkey));
+          const keep = it => !have.has(it.dkey) || RANK.csv > RANK[have.get(it.dkey)], fresh = m.items.filter(keep), replaces = fresh.filter(i => have.has(i.dkey)).length;
+          const token = crypto.randomBytes(16).toString('base64url');
+          previews.set(token, { sub, items: fresh, exp: now() + PREVIEW_MS });
+          const shown = fresh.slice(0, 15).map(i => ({ kind: i.kind, ts: i.ts, values: i.values }));
+          return send(res, 200, { token, expiresInMin: 15, mapping: m.mapping, dateColumn: m.dateColumn, unit: m.unit, dateOrder: m.dateOrder, unmapped: m.unmapped, rows: m.rows,
+            totals: { new: fresh.length - replaces, replaces, duplicates: m.items.length - fresh.length, problems: m.problems.length }, problems: m.problems.slice(0, 20), sample: shown });
+        }
+        if (req.method === 'POST' && path === '/api/import/confirm') {
+          sweep(); const p = previews.get(String(body.token || ''));
+          if (!p || p.sub !== sub) return send(res, 404, { error: 'That preview has expired. Choose the file again.' });   // a preview belongs to the person who made it
+          previews.delete(body.token);
+          const r = store.addMany(sub, p.items, 'csv');
+          return send(res, 200, { ok: true, added: r.added, replaced: r.replaced, duplicates: r.duplicates });
+        }
+
+        if (req.method === 'GET' && path === '/api/export') return send(res, 200, { exportedAt: new Date(now()).toISOString(), app: 'verdant', ...store.exportAll(sub) }, { 'content-disposition': 'attachment; filename="verdant-export.json"' });
+        if (req.method === 'GET' && path === '/api/audit') return send(res, 200, { entries: store.auditFor(sub) });
+        if (req.method === 'DELETE' && path === '/api/me') {
+          if (body.confirm !== 'delete my data') return send(res, 400, { error: 'Type “delete my data” to confirm.' });
+          for (const [t, p] of previews) if (p.sub === sub) previews.delete(t);
+          return send(res, 200, { ok: true, deleted: store.wipe(sub) });
+        }
+      }
+      return send(res, 404, { error: 'Not found.' });
+    } catch { return send(res, 400, { error: 'Bad request.' }); }
+  });
+}
