@@ -1,0 +1,32 @@
+// A summary an agent (or the Overview page) can read. Averages and changes are plain arithmetic over what was recorded;
+// anything worked out rather than measured is labelled as an estimate.
+import { LB_PER_KG } from './metrics.js';
+export const DISCLAIMER = 'Wellness support, not medicine. Nothing here is a diagnosis. Estimates are labelled as estimates.';
+
+const MAIN = { weight: ['kg'], body: ['fat_pct', 'water_pct', 'muscle_kg'], sleep: ['minutes'], heart: ['bpm'], activity: ['steps', 'active_minutes'] };
+const avg = a => (a.length ? Math.round((a.reduce((s, x) => s + x, 0) / a.length) * 100) / 100 : null);
+const DAYMS = 86400000;
+
+/** records: newest first, from Store.list. */
+export function summarize(records, { now = Date.now(), profile = {}, units } = {}) {
+  const by = {}; for (const r of records) (by[r.kind] ||= []).push(r);
+  const out = {};
+  for (const [kind, fields] of Object.entries(MAIN)) {
+    const rs = by[kind]; if (!rs?.length) continue;
+    const entry = { count: rs.length, latest: { ts: rs[0].ts, source: rs[0].source, values: rs[0].values }, metrics: {} };
+    for (const f of fields) {
+      const pool = (kind === 'heart' && f === 'bpm' ? rs.filter(r => r.values.context === 'resting') : rs).filter(r => typeof r.values[f] === 'number');
+      if (!pool.length) continue;
+      const inWin = d => pool.filter(r => Date.parse(r.ts) >= now - d * DAYMS).map(r => r.values[f]);
+      const w30 = pool.filter(r => Date.parse(r.ts) >= now - 30 * DAYMS);
+      entry.metrics[f] = { latest: pool[0].values[f], avg7: avg(inWin(7)), avg30: avg(inWin(30)), n30: w30.length, change30: w30.length > 1 ? Math.round((w30[0].values[f] - w30.at(-1).values[f]) * 100) / 100 : null };
+      if (kind === 'heart') entry.metrics[f].basis = 'resting readings only';
+    }
+    out[kind] = entry;
+  }
+  const estimates = {};
+  const kg = out.weight?.latest.values.kg;
+  if (kg && profile.height_cm > 100 && profile.height_cm < 250) estimates.bmi = { value: Math.round((kg / (profile.height_cm / 100) ** 2) * 10) / 10, note: 'Estimate from your latest weight and height. A rough screening number, not a measure of health.' };
+  const person = { units: units || profile.units || 'kg', ...(profile.height_cm ? { height_cm: profile.height_cm } : {}), ...(profile.birth_year ? { age: new Date(now).getUTCFullYear() - profile.birth_year } : {}), ...(profile.sex ? { sex: profile.sex } : {}) };
+  return { asOf: new Date(now).toISOString(), person, weightLb: kg ? Math.round(kg * LB_PER_KG * 10) / 10 : undefined, kinds: out, estimates, note: DISCLAIMER };
+}

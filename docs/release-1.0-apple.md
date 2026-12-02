@@ -1,6 +1,6 @@
 # Verdant 1.0 "Apple"
 
-Status: in progress. Foundation release. Depends on KORA 8.0 stories 3 to 5 (registry, SSO and proxy, module mode)
+Status: built as 1.0.0-Apple on `release/1.0-Apple`. Release notes: [release-1.0-notes.md](release-1.0-notes.md). All nine stories are covered; the code was written together and committed as one change, so the story branches were not used. Foundation release. Depends on KORA 8.0 stories 3 to 5 (registry, SSO and proxy, module mode)
 for pairing; stories 1 to 4 below can start against a local stub of the KORA contract.
 
 Release branch: `release/1.0-Apple`. Work branches are cut from it and merged back in this order:
