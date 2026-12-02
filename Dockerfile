@@ -4,6 +4,7 @@ COPY package.json server.js ./
 COPY src ./src
 COPY public ./public
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/data
+RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME /data
 EXPOSE 3000
