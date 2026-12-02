@@ -59,6 +59,8 @@ Point releases keep the name (1.1 Apple, 1.2 Apple). That is a proposal and can 
 - Google Health API sync (needs a Google Cloud project and OAuth client; a gating item, see §6).
 - Health Connect ingest from the KORA Android app.
 - The 3D body dashboard: a rotatable human model with regions mapped to metrics (weight/composition, heart rate, sleep, activity) and a tap-through to the data behind each region.
+- A fuller profile page: height, weight, waist, hip, neck and other body measurements, with a goal weight. (Apple already stores height, birth year, sex and kg or lb; Beet adds the page and the measurements.)
+- A units choice for the whole module: Metric (kg, cm) or Imperial (lb, feet and inches). Data is always stored in metric; only entry and display change, including CSV import and the charts.
 
 ### Verdant 3.0 Cherry — labs and analysis
 - Lab report entry: manual first, then PDF text extraction with mandatory review before anything is saved.
