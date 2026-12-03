@@ -193,7 +193,8 @@ async function bodyTab() {
     if (svg) paint();
   };
   for (const r of regions) list.append(h('button', { class: 'ghost rbtn', 'data-id': r.id, 'aria-pressed': 'false', onclick: () => select(r.id) }, h('i', { class: 'dot z-' + r.band.key }), `${r.label}: `, h('span', { class: 'dim' }, r.band.words)));
-  view.replaceChildren(h('section', {}, h('h2', {}, 'Your body'), h('p', { class: 'dim' }, 'Tap a label or a band to see the numbers behind its colour. The figure is a picture, not your real shape.'), pick, stage, list, panel,
+  const fixed = sex === 'male' || sex === 'female';
+  view.replaceChildren(h('section', {}, h('h2', {}, 'Your body'), h('p', { class: 'dim' }, 'Tap a label or a band to see the numbers behind its colour. The figure is a picture, not your real shape.' + (fixed ? ' The figure follows the sex set on your Profile page.' : ' Set your sex on the Profile page to choose the figure automatically.')), fixed ? null : pick, stage, list, panel,
     h('p', { class: 'dim' }, 'Colours are rough screening ranges for adults and are always shown in words too. They are not a diagnosis.')));
   draw(); select('torso');
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => layout()) : null; ro?.observe(stage); cleanup = () => ro?.disconnect();
