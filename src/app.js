@@ -58,7 +58,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         return res.end(html);
       }
-      if (req.method === 'GET' && files[path]) { res.writeHead(200, { 'content-type': files[path][0], 'content-security-policy': CSP, 'x-content-type-options': 'nosniff' }); return res.end(readFile(files[path][1])); }
+      if (req.method === 'GET' && files[path]) { res.writeHead(200, { 'content-type': files[path][0], 'content-security-policy': CSP, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });   // always recheck, so an update shows up without clearing the app's cache return res.end(readFile(files[path][1])); }
 
       // ---- tools: an agent acts for the person in the token, with only the scopes they agreed to ----
       const tool = /^\/tools\/([a-z][a-z0-9_]*)$/.exec(path)?.[1];
