@@ -67,6 +67,8 @@ export class Store {
     if (r.changes) this.audit(sub, 'delete', null, 1, via);
     return r.changes > 0;
   }
+  /** Records by id, newest first (for "review the last sync"). */
+  byIds(sub, ids) { const q = this.#db.prepare('SELECT * FROM records WHERE sub = ? AND id = ?'); return ids.map(id => q.get(sub, id)).filter(Boolean).map(r => this.#row(sub, r)).sort((a, b) => b.ts < a.ts ? -1 : 1); }
   counts(sub) { const o = {}; for (const r of this.#db.prepare('SELECT kind, COUNT(*) n FROM records WHERE sub = ? GROUP BY kind').all(sub)) o[r.kind] = r.n; return o; }
   getProfile(sub) { const r = this.#db.prepare('SELECT data FROM profile WHERE sub = ?').get(sub); return r ? open(this.#key(sub), r.data, `${sub}|profile`) : {}; }
   setProfile(sub, p) { this.#db.prepare('INSERT INTO profile (sub, data) VALUES (?, ?) ON CONFLICT(sub) DO UPDATE SET data = excluded.data').run(sub, seal(this.#key(sub), p, `${sub}|profile`)); this.audit(sub, 'profile', null, 1); }

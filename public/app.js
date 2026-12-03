@@ -386,7 +386,34 @@ async function profileTab() {
     h('label', { for: 'persona' }, 'Preferred health companion'), persona, h('p', { class: 'dim' }, 'A comfort choice only: both companions read the same records and follow the same rules. Pick the companion in the chat’s agent list; this remembers which you prefer.'),
     h('p', { class: 'dim' }, 'Records are always stored in kg and cm; units only change how they are shown and typed.'),
     h('button', { class: 'act', onclick: save }, 'Save'), msg),
+    await syncSection(),
     h('section', {}, h('h2', {}, 'Right now'), h('p', {}, p.height_cm ? `Height ${showHeight(p.height_cm)}.` : 'No height saved yet.'), h('button', { class: 'ghost', onclick: () => go('add') }, 'Add a measurement')));
+}
+
+// ---- automatic sync from the phone (KORA Android app): off until switched on; only ever adds; the last sync can be undone for 24 hours ----
+async function syncSection() {
+  const bridge = window.KoraAndroid, hasBridge = !!bridge && typeof bridge.healthRead === 'function';
+  const call = (fn, ...a) => { try { return JSON.parse(bridge[fn](...a) || '{}'); } catch { return { error: 'The phone didn’t answer.' }; } };
+  const box = h('section', {}), out = h('div');
+  const when = iso => iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const draw = async () => {
+    const st = await api('/api/sync'), on = h('input', { id: 'syncon', type: 'checkbox', checked: st.on });
+    on.addEventListener('change', async () => { try { await api('/api/profile', 'PUT', { sync_on: on.checked }); if (hasBridge && typeof bridge.setHealthSync === 'function') bridge.setHealthSync(on.checked); if (on.checked && hasBridge) bridge.healthRequest(); draw(); } catch (e) { on.checked = !on.checked; out.replaceChildren(note(e.message, true)); } });
+    const parts = [h('h2', {}, 'Automatic sync'),
+      h('p', { class: 'dim' }, 'Lets the KORA Android app copy new weight, body fat, resting heart rate, steps and sleep from Health Connect into Verdant about every 6 hours, and whenever you open the app. It only adds readings you don’t already have. It never replaces anything.'),
+      h('label', { for: 'syncon', class: 'row' }, on, ' Sync from Health Connect automatically'),
+      !hasBridge ? h('p', { class: 'dim' }, 'The switch is saved here, but syncing runs in the KORA Android app. Open Verdant inside the app to use it.') : null,
+      st.on ? h('p', {}, st.checked_at ? `Last checked ${when(st.checked_at)}.` : 'Waiting for the first sync.') : h('p', { class: 'dim' }, 'Off.')];
+    if (st.on && hasBridge) parts.push(h('button', { class: 'ghost', onclick: async () => { const r = call('healthRead', 3); if (r.error) { out.replaceChildren(note(r.error, true)); return; } try { const x = await api('/api/sync/device', 'POST', { records: r.records || [] }); out.replaceChildren(note(x.added ? `Added ${x.added} new record${x.added === 1 ? '' : 's'}.` : 'Nothing new.')); draw(); } catch (e) { out.replaceChildren(note(e.message, true)); } } }, 'Sync now'));
+    if (st.last) {
+      const l = st.last, cat = CAT || [];
+      parts.push(h('p', {}, `Last sync added ${l.count} record${l.count === 1 ? '' : 's'} on ${when(l.at)}.`),
+        h('details', { class: 'lgroup' }, h('summary', {}, 'Review what it added'), h('ul', {}, ...l.records.map(r => h('li', {}, `${KIND[r.kind] || r.kind}, ${fmtDay(r.day)}: ${describe(r)}`)))),
+        l.can_undo ? h('button', { class: 'ghost', onclick: async e => { if (e.target.dataset.sure !== '1') { e.target.dataset.sure = '1'; e.target.textContent = `Tap again to remove those ${l.count} records`; return; } try { const x = await api('/api/sync/undo', 'POST', {}); out.replaceChildren(note(`Removed ${x.removed} record${x.removed === 1 ? '' : 's'}.`)); draw(); } catch (er) { out.replaceChildren(note(er.message, true)); } } }, `Undo last sync (until ${when(l.undo_until)})`) : h('p', { class: 'dim' }, 'It’s more than 24 hours old, so it can’t be undone in one step. You can still delete records on the Records page.'));
+    }
+    box.replaceChildren(...parts.filter(Boolean), out);
+  };
+  await draw(); return box;
 }
 
 // ---- you & privacy ----

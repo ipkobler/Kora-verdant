@@ -144,7 +144,7 @@ test('profile: validated fields, cleared with null, and only the summary’s per
   assert.equal((await put({ birth_year: 1850 })).status, 400); assert.equal((await put({ birth_year: 1985.5 })).status, 400);
   assert.equal((await put({ sex: 'robot' })).status, 400); assert.equal((await put({ persona: 'both' })).status, 400); assert.equal((await put({ cloud_analysis: 'yes' })).status, 400);
   const ok = (await put({ birth_year: 1985, sex: 'male', persona: 'female', height_cm: 180, cloud_analysis: true })).json.profile;
-  assert.deepEqual(ok, { units: 'kg', system: 'metric', height_cm: 180, birth_year: 1985, sex: 'male', goal_kg: null, goal_start_kg: null, persona: 'female', cloud_analysis: true, notice_at: new Date(NOW).toISOString() });
+  assert.deepEqual(ok, { units: 'kg', system: 'metric', height_cm: 180, birth_year: 1985, sex: 'male', goal_kg: null, goal_start_kg: null, persona: 'female', sync_on: false, sync_checked_at: null, sync_last: null, cloud_analysis: true, notice_at: new Date(NOW).toISOString() });
   const sum = (await a.call('/tools/get_summary', { as: token({ now: NOW, agent: 'h', scopes: ['health:read'] }), method: 'POST', body: { args: {} } })).json;
   assert.deepEqual(sum.person, { units: 'kg', height_cm: 180, age: 41, sex: 'male' }, 'no persona or cloud setting in what the agent reads');
   assert.equal((await put({ sex: null, birth_year: null })).json.profile.sex, null);
@@ -261,4 +261,23 @@ test('1.2: lab analysis compares each test with the lab’s own range and with t
   assert.equal(analysis.moved.find(x => x.key === 'a1c').toward, 'back into the range'); assert.equal(analysis.withRange, 3); assert.equal(analysis.tested, 4);
   assert.ok(questions.some(q => /HDL cholesterol was 39/.test(q))); assert.ok(!questions.some(q => /diagnos/i.test(q)));
   const ov = (await a.call('/api/overview', { as })).json; assert.equal(ov.summary.labs.outside.length, 2);
+});
+
+test('1.2.1: scheduled sync is off until switched on, only adds, and the last sync can be undone for 24 hours', async t => {
+  let clock = NOW; const a = await boot({ now: () => clock }); t.after(a.close);
+  const call = (path, body, method = 'POST') => { const as = token({ now: clock }); return a.call(path, method === 'GET' ? { as } : { as, method, body }); };
+  const recs = [{ kind: 'weight', ts: '2026-12-01T12:00:00Z', values: { kg: 80 } }, { kind: 'activity', day: '2026-12-01', values: { steps: 5000 } }];
+  assert.equal((await call('/api/sync/device', { records: recs })).status, 403, 'off by default');
+  assert.equal((await call('/api/profile', { sync_on: true }, 'PUT')).status, 200);
+  assert.equal((await call('/api/sync/device', { records: recs })).json.added, 2);
+  assert.equal((await call('/api/sync/device', { records: recs })).json.added, 0, 'a repeat adds nothing');
+  await call('/api/records', { kind: 'weight', ts: '2026-12-02T12:00:00Z', values: { kg: 79 } });
+  assert.equal((await call('/api/sync/device', { records: [{ kind: 'weight', ts: '2026-12-02T12:00:00Z', values: { kg: 90 } }] })).json.added, 0, 'never replaces what is already held');
+  const st = (await call('/api/sync', null, 'GET')).json; assert.equal(st.on, true); assert.equal(st.last.count, 2); assert.equal(st.last.can_undo, true); assert.equal(st.last.records.length, 2);
+  assert.equal((await call('/api/sync/undo', {})).json.removed, 2);
+  assert.equal((await call('/api/records?kind=weight&days=30', null, 'GET')).json.records.length, 1, 'only the hand-typed weight is left');
+  assert.equal((await call('/api/sync/undo', {})).status, 404);
+  await call('/api/sync/device', { records: recs }); clock += 25 * 3600e3;
+  assert.equal((await call('/api/sync/undo', {})).status, 410, 'too late after 24 hours');
+  assert.equal((await call('/api/profile', { sync_on: false }, 'PUT')).status, 200); assert.equal((await call('/api/sync/device', { records: recs })).status, 403);
 });

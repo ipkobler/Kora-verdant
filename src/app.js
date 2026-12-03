@@ -18,7 +18,7 @@ const DAYRE = /^\d{4}-\d{2}-\d{2}$/;
 const DAYMS = 86400000, PREVIEW_MS = 15 * 60000, MAX_BODY = 3 * 1024 * 1024;
 
 export const manifestFor = id => ({
-  id, name: 'Verdant', version: '1.2.0-Apple', codename: 'Apple', contract: 'module-api/1',
+  id, name: 'Verdant', version: '1.2.1-Apple', codename: 'Apple', contract: 'module-api/1',
   switchWords: ['talk about my health', 'review my health data', 'my health data', 'my health', 'health records', 'open my health'],
   description: 'Health and wellness records: weight, body composition, body measurements, sleep, heart rate, activity and lab results. Wellness support, not medicine.',
   scopes: [{ name: 'health:read', description: 'Read your health records and summary' }, { name: 'health:write', description: 'Add health records for you' }],
@@ -42,7 +42,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
   const files = { '/app.js': ['application/javascript; charset=utf-8', 'app.js'], '/app.css': ['text/css; charset=utf-8', 'app.css'], '/img/male.jpg': ['image/jpeg', 'img/male.jpg'], '/img/female.jpg': ['image/jpeg', 'img/female.jpg'] };
   const readFile = name => readFileSync(join(PUBLIC, name), 'utf8');
 
-  const shape = p => ({ units: p.units || 'kg', system: p.units === 'lb' ? 'imperial' : 'metric', height_cm: p.height_cm ?? null, birth_year: p.birth_year ?? null, sex: p.sex ?? null, goal_kg: p.goal_kg ?? null, goal_start_kg: p.goal_start_kg ?? null, persona: p.persona ?? null, cloud_analysis: p.cloud_analysis === true, notice_at: p.notice_at ?? null });
+  const shape = p => ({ units: p.units || 'kg', system: p.units === 'lb' ? 'imperial' : 'metric', height_cm: p.height_cm ?? null, birth_year: p.birth_year ?? null, sex: p.sex ?? null, goal_kg: p.goal_kg ?? null, goal_start_kg: p.goal_start_kg ?? null, persona: p.persona ?? null, sync_on: p.sync_on === true, sync_checked_at: p.sync_checked_at ?? null, sync_last: p.sync_last ? { at: p.sync_last.at, count: p.sync_last.ids.length, undo_until: p.sync_last.undo_until } : null, cloud_analysis: p.cloud_analysis === true, notice_at: p.notice_at ?? null });
   const view = (sub, kind, days, limit) => store.list(sub, { kind, since: days ? new Date(now() - days * DAYMS).toISOString() : undefined, limit });
 
   return http.createServer(async (req, res) => {
@@ -121,6 +121,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
             || pick('goal_kg', v => Number(v) >= 30 && Number(v) <= 300, 'Goal weight should be between 30 and 300 kg.', v => Math.round(Number(v) * 10) / 10)
             || pick('sex', v => ['female', 'male', 'other'].includes(v), 'sex must be female, male or other.')
             || pick('persona', v => ['female', 'male'].includes(v), 'persona must be female or male.')
+            || pick('sync_on', v => typeof v === 'boolean', 'sync_on must be true or false.')
             || pick('cloud_analysis', v => typeof v === 'boolean', 'cloud_analysis must be true or false.')
             || pick('notice', v => v === true, 'notice can only be accepted.', () => new Date(now()).toISOString());
           if (body.goal_kg !== undefined) { if (next.goal_kg == null) delete next.goal_start_kg; else if (next.goal_kg !== profile.goal_kg) { const last = view(sub, 'weight', 3650, 1)[0]?.values.kg; if (typeof last === 'number') next.goal_start_kg = last; else delete next.goal_start_kg; } }   // the starting point is the weight on the day the goal was set
@@ -158,6 +159,29 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
           const token = crypto.randomBytes(16).toString('base64url');
           previews.set(token, { sub, items: fresh, source: 'health_connect', exp: now() + PREVIEW_MS });
           return send(res, 200, { token, expiresInMin: 15, rows: raw.length, totals: { new: fresh.length - replaces, replaces, duplicates: items.length - fresh.length, problems: problems.length }, problems: problems.slice(0, 20), sample: fresh.slice(0, 15).map(i => ({ kind: i.kind, ts: i.ts, values: i.values })) });
+        }
+        // Scheduled sync from the phone (KORA Android app). Off unless the person switched it on. No preview: it only ever ADDS readings that are not
+        // already held (never replaces), so "undo the last sync" can put things back exactly, for 24 hours.
+        if (req.method === 'POST' && path === '/api/sync/device') {
+          if (profile.sync_on !== true) return send(res, 403, { error: 'Sync is off. Switch it on in Verdant, on the Profile page.', off: true });
+          const raw = Array.isArray(body.records) ? body.records : null; if (!raw) return send(res, 400, { error: 'No records.' });
+          if (raw.length > 5000) return send(res, 400, { error: 'Too many records at once.' });
+          const items = [], seen = new Set();
+          for (const r of raw) { const o = normalize({ kind: r?.kind, ts: r?.ts, day: r?.day, context: r?.context, values: r?.values }, now()); if (o.ok && !seen.has(o.item.dkey)) { seen.add(o.item.dkey); items.push(o.item); } }
+          const have = store.existing(sub, items.map(i => i.dkey)), fresh = items.filter(it => !have.has(it.dkey));
+          const r = fresh.length ? store.addMany(sub, fresh, 'health_connect', 'sync') : { added: 0, ids: [] };
+          const at = new Date(now()).toISOString(), next = { ...profile, sync_checked_at: at };
+          if (r.added) next.sync_last = { at, ids: r.ids, undo_until: new Date(now() + 24 * 3600e3).toISOString() };
+          store.setProfile(sub, next);
+          return send(res, 200, { ok: true, added: r.added, checked: items.length });
+        }
+        if (req.method === 'GET' && path === '/api/sync') { const l = profile.sync_last, live = l && Date.parse(l.undo_until) > now(); return send(res, 200, { on: profile.sync_on === true, checked_at: profile.sync_checked_at ?? null, last: l ? { at: l.at, count: l.ids.length, undo_until: l.undo_until, can_undo: !!live, records: store.byIds(sub, l.ids).slice(0, 200) } : null }); }
+        if (req.method === 'POST' && path === '/api/sync/undo') {
+          const l = profile.sync_last; if (!l) return send(res, 404, { error: 'There is no sync to undo.' });
+          if (Date.parse(l.undo_until) <= now()) return send(res, 410, { error: 'That sync is more than 24 hours old, so it can’t be undone. You can still delete records one by one on the Records page.' });
+          let n = 0; for (const id of l.ids) if (store.remove(sub, id, 'sync-undo')) n++;
+          const next = { ...profile }; delete next.sync_last; store.setProfile(sub, next);
+          return send(res, 200, { ok: true, removed: n });
         }
         if (req.method === 'GET' && path === '/api/labs/analysis') { const a = analyzeLabs(view(sub, 'lab', 3650, 500)); return send(res, 200, { analysis: a, questions: doctorQuestions(a), note: DISCLAIMER }); }
         if (req.method === 'GET' && path === '/api/labs/catalog') return send(res, 200, { tests: labCatalog() });
