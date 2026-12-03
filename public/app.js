@@ -245,7 +245,13 @@ async function labsTab() {
     const outside = rows.filter(r => r.out).length;
     return h('details', { class: 'lgroup', open: outside > 0 }, h('summary', {}, `${g} · ${rows.length} test${rows.length === 1 ? '' : 's'}${outside ? ` · ${outside} outside range` : ''}`), ...rows.map(r => r.el));
   }).filter(Boolean);
-  view.replaceChildren(h('section', {}, h('h2', {}, 'Lab results'),
+  const an = groups.length ? await api('/api/labs/analysis') : null;
+  const sum = an && h('div', { class: 'lsum' }, h('h3', {}, 'At a glance'),
+    h('p', {}, `${an.analysis.withinRange} of ${an.analysis.withRange} tests with a range are within it${an.analysis.outside.length ? `. Outside the range: ${an.analysis.outside.map(t => `${t.label} ${t.value} (${t.status})`).join(', ')}.` : '.'}`),
+    an.analysis.moved.length ? h('ul', {}, ...an.analysis.moved.slice(0, 8).map(t => h('li', {}, `${t.label}: ${t.change > 0 ? 'up' : 'down'} ${Math.abs(t.change)}${t.unit ? ' ' + t.unit : ''} since ${fmtDay(t.previous.day)}, ${t.toward}`))) : h('p', { class: 'dim' }, 'Add a second report to see what has changed.'),
+    an.questions.length ? h('details', { class: 'lgroup' }, h('summary', {}, 'Questions to bring to your doctor'), h('ul', {}, ...an.questions.map(x => h('li', {}, x))),
+      h('button', { class: 'ghost', onclick: async e => { try { await navigator.clipboard.writeText(an.questions.map(x => `- ${x}`).join('\n')); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Copy not available here'; } } }, 'Copy the list')) : null);
+  view.replaceChildren(h('section', {}, h('h2', {}, 'Lab results'), sum,
     groups.length ? groups : [h('p', {}, 'No lab results yet. Import a lab report PDF, add results by hand, or import a spreadsheet with columns such as LDL, HDL, A1C and Glucose.'), h('button', { class: 'act', onclick: () => go('import') }, 'Import a lab report'), h('button', { class: 'ghost', onclick: () => go('add') }, 'Add by hand')],
     h('p', { class: 'dim' }, 'Colour and words show where each result falls against the range your lab printed on the report. Where a report gave none, a general adult range is used. Ranges differ between labs, ages and health conditions, and a result outside a range is not a diagnosis. Your clinician’s reading comes first.')));
 }

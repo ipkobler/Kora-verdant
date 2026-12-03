@@ -99,3 +99,44 @@ export const pdfToText = buf => new Promise((resolve, reject) => {
   });
   p.stdin.on('error', () => {}); p.stdin.end(buf);
 });
+
+const inRef = (v, r) => (r[0] === null || v >= r[0]) && (r[1] === null || (r[2] ? v < r[1] : v <= r[1]));
+const DELTA = 0.0001;
+/**
+ * records: lab records, newest first. -> what the latest result of each test says against the lab's own range, and how it moved since the
+ * result before it. Describes and compares; it never diagnoses or advises treatment.
+ */
+export function analyzeLabs(records) {
+  const label = Object.fromEntries(LAB_TESTS.map(t => [t.key, t])), seen = {}, tests = [];
+  for (const r of records) for (const [k, v] of Object.entries(r.values)) {
+    if (k === 'ref' || typeof v !== 'number' || !label[k]) continue;
+    const e = (seen[k] ||= { key: k, label: label[k].label, unit: label[k].unit, points: [] });
+    e.points.push({ day: r.day, value: v, ref: r.values.ref?.[k] || null });
+  }
+  for (const e of Object.values(seen)) {
+    const [now, before] = e.points, status = now.ref ? (inRef(now.value, now.ref) ? 'within' : (now.ref[0] !== null && now.value < now.ref[0]) ? 'below' : 'above') : 'no range';
+    const change = before ? Math.round((now.value - before.value) * 100) / 100 : null;
+    let toward = null;   // did the move go toward or away from the lab's range?
+    if (before && change !== null && Math.abs(change) > DELTA && now.ref && status !== 'within') toward = (status === 'above' ? change < 0 : change > 0) ? 'toward the range' : 'away from the range';
+    else if (before && now.ref && status === 'within' && before.ref && !inRef(before.value, before.ref)) toward = 'back into the range';
+    tests.push({ key: e.key, label: e.label, unit: e.unit, group: label[e.key].group, value: now.value, day: now.day, ref: now.ref, status, previous: before ? { value: before.value, day: before.day } : null, change, toward, count: e.points.length });
+  }
+  const outside = tests.filter(t => t.status === 'below' || t.status === 'above'), ranged = tests.filter(t => t.status !== 'no range');
+  const moved = tests.filter(t => t.change !== null && t.toward !== null);
+  return { asOf: tests.map(t => t.day).sort().at(-1) || null, tested: tests.length, withRange: ranged.length, withinRange: ranged.length - outside.length, outside, moved,
+    note: 'Compared with the range printed on each lab report. Not a diagnosis; a result outside a range is something to talk through with a clinician.' };
+}
+
+/** Plain questions a person might bring to an appointment, built from what is outside range. */
+export function doctorQuestions(a) {
+  const q = [];
+  for (const t of a.outside.slice(0, 8)) q.push(`My ${t.label} was ${t.value}${t.unit ? ' ' + t.unit : ''}, ${t.status} the lab’s range. Does that need a recheck or any action?`);
+  const sugar = a.outside.filter(t => t.key === 'glucose' || t.key === 'a1c');
+  if (sugar.length) q.push('Should I repeat my blood sugar tests, and how often?');
+  const lipid = a.outside.filter(t => ['total_chol', 'ldl', 'hdl', 'triglycerides', 'non_hdl'].includes(t.key));
+  if (lipid.length) q.push('Do my cholesterol and triglyceride results change anything about my heart-health plan?');
+  const mv = a.moved.filter(t => t.toward === 'away from the range');
+  for (const t of mv.slice(0, 3)) q.push(`My ${t.label} moved further from the range since ${t.previous.day}. Is that worth looking into?`);
+  if (q.length) q.push('When should I have these tests done again?');
+  return q;
+}

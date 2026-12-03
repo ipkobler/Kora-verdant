@@ -249,3 +249,16 @@ test('1.2: a lab report PDF is previewed, keeps only results, ranges and the dat
   assert.equal((await a.call('/api/import/lab-pdf', { as, method: 'POST', body: { pdf: Buffer.from('not a pdf at all'.repeat(20)).toString('base64') } })).status, 400);
   assert.equal((await a.call('/api/labs/catalog', { as })).json.tests.find(x => x.key === 'alt').unit, 'U/L');
 });
+
+test('1.2: lab analysis compares each test with the lab’s own range and with the report before it', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const as = token({ now: NOW }), post = body => a.call('/api/records', { as, method: 'POST', body });
+  await post({ kind: 'lab', day: '2026-05-01', values: { ldl: 150, hdl: 45, a1c: 6.2 }, ref: { ldl: [null, 100, 1], hdl: [40, null, 0], a1c: [null, 5.7, 1] } });
+  await post({ kind: 'lab', day: '2026-11-13', values: { ldl: 120, hdl: 39, a1c: 5.6, tsh: 2 }, ref: { ldl: [null, 100, 1], hdl: [40, null, 0], a1c: [null, 5.7, 1] } });
+  const { analysis, questions } = (await a.call('/api/labs/analysis', { as })).json, by = k => analysis.outside.find(x => x.key === k);
+  assert.deepEqual(analysis.outside.map(x => x.key).sort(), ['hdl', 'ldl']); assert.equal(by('ldl').status, 'above'); assert.equal(by('hdl').status, 'below');
+  assert.equal(by('ldl').change, -30); assert.equal(by('ldl').toward, 'toward the range'); assert.equal(by('hdl').toward, 'away from the range');
+  assert.equal(analysis.moved.find(x => x.key === 'a1c').toward, 'back into the range'); assert.equal(analysis.withRange, 3); assert.equal(analysis.tested, 4);
+  assert.ok(questions.some(q => /HDL cholesterol was 39/.test(q))); assert.ok(!questions.some(q => /diagnos/i.test(q)));
+  const ov = (await a.call('/api/overview', { as })).json; assert.equal(ov.summary.labs.outside.length, 2);
+});

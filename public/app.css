@@ -41,3 +41,6 @@ button.ghost[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 
 .lgroup{border-top:1px solid var(--line);padding:4px 0}
 .lgroup>summary{cursor:pointer;font-weight:600;padding:10px 0}
+.lsum{margin:6px 0 10px}
+.lsum h3{margin:6px 0}
+.lsum ul{padding-left:20px;margin:6px 0}

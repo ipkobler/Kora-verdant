@@ -11,7 +11,7 @@ import { mapCsv } from './csv.js';
 import { xlsxToCsv } from './xlsx.js';
 import { summarize, DISCLAIMER } from './summary.js';
 import { RANK } from './store.js';
-import { labCatalog, parseLabText, pdfToText, LAB_TESTS } from './labs.js';
+import { labCatalog, parseLabText, pdfToText, LAB_TESTS, analyzeLabs, doctorQuestions } from './labs.js';
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const DAYRE = /^\d{4}-\d{2}-\d{2}$/;
@@ -23,9 +23,9 @@ export const manifestFor = id => ({
   description: 'Health and wellness records: weight, body composition, body measurements, sleep, heart rate, activity and lab results. Wellness support, not medicine.',
   scopes: [{ name: 'health:read', description: 'Read your health records and summary' }, { name: 'health:write', description: 'Add health records for you' }],
   tools: [
-    { name: 'get_summary', description: 'A summary of the person’s recent health records: latest values, 7 and 30 day averages and changes, with estimates labelled.', scopes: ['health:read'], parameters: { type: 'object', properties: {} } },
+    { name: 'get_summary', description: 'A summary of the person’s recent health records: latest values, 7 and 30 day averages and changes, with estimates labelled. When there are lab results it includes `labs`: which tests are outside the lab’s own range and how they moved since the previous report. Describe and compare; never diagnose.', scopes: ['health:read'], parameters: { type: 'object', properties: {} } },
     { name: 'list_records', description: 'List the person’s records, newest first.', scopes: ['health:read'], parameters: { type: 'object', properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, days: { type: 'integer', minimum: 1, maximum: 365 }, limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
-    { name: 'add_record', description: 'Add one record for the person. weight {kg}; measure {waist_cm, hip_cm, chest_cm, neck_cm, thigh_cm, bicep_cm}; body {fat_pct, water_pct, muscle_kg, bone_kg, protein_pct, visceral, bmr_kcal, body_age}; sleep {minutes, deep_minutes, rem_minutes}; heart {bpm} with context resting|active|other; activity {steps, active_minutes, calories}; lab {total_chol, ldl, hdl, triglycerides, glucose, a1c, egfr, creatinine, sodium, potassium, alt, ast, wbc, hemoglobin, platelets, vit_d, tsh, crp and other common blood tests, in the units US labs print} dated by day. Weights are in kilograms. Only record what the person actually told you.', scopes: ['health:write'], parameters: { type: 'object', required: ['kind', 'values'], properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, values: { type: 'object' }, day: { type: 'string', maxLength: 10 }, context: { type: 'string', enum: ['resting', 'active', 'other'] } } } },
+    { name: 'add_record', description: 'Add one record for the person. weight {kg}; measure {waist_cm, hip_cm, chest_cm, neck_cm, thigh_cm, bicep_cm}; body {fat_pct, water_pct, muscle_kg, bone_kg, protein_pct, visceral, bmr_kcal, body_age}; sleep {minutes, deep_minutes, rem_minutes}; heart {bpm} with context resting|active|other; activity {steps, active_minutes, calories}; lab {total_chol, ldl, hdl, triglycerides, glucose, a1c, egfr, creatinine, sodium, potassium, alt, ast, wbc, hemoglobin, platelets, vit_d, tsh, crp and other common blood tests, in the units US labs print} dated by day, with optional ref {test: [low, high, 1 if high is exclusive]} copied from the report. Weights are in kilograms. Only record what the person actually told you.', scopes: ['health:write'], parameters: { type: 'object', required: ['kind', 'values'], properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, values: { type: 'object' }, day: { type: 'string', maxLength: 10 }, context: { type: 'string', enum: ['resting', 'active', 'other'] } } } },
   ],
   ui: { entry: '/' }, health: '/health',
 });
@@ -70,7 +70,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
         if (!who.agent || !spec.scopes.every(s => (who.scopes || []).includes(s))) return send(res, 403, { error: 'That scope hasn’t been agreed to.' });
         if (!store.getProfile(sub).notice_at) return send(res, 403, { error: 'The person hasn’t read and accepted Verdant’s notice about cloud processing yet. Ask them to open Verdant and accept it; until then, don’t guess at their data.' });
         const args = JSON.parse((await readBody(req)) || '{}').args || {};
-        if (tool === 'get_summary') { const s = summarize(view(sub, null, 120, 3000), { now: now(), profile: store.getProfile(sub) }); store.audit(sub, 'read', 'summary', null, 'agent'); return send(res, 200, s); }
+        if (tool === 'get_summary') { const s = summarize(view(sub, null, 120, 3000), { now: now(), profile: store.getProfile(sub) }); if (store.counts(sub).lab) s.labs = analyzeLabs(view(sub, 'lab', 3650, 500)); store.audit(sub, 'read', 'summary', null, 'agent'); return send(res, 200, s); }
         if (tool === 'list_records') {
           if (args.kind && !KINDS[args.kind]) return send(res, 400, { error: 'Unknown kind.' });
           const rs = view(sub, args.kind, Math.min(Math.max(args.days | 0 || 30, 1), 365), Math.min(Math.max(args.limit | 0 || 30, 1), 100));
@@ -78,7 +78,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
           return send(res, 200, { records: rs.map(r => ({ kind: r.kind, ts: r.ts, day: r.day, source: r.source, values: r.values })), note: DISCLAIMER });
         }
         if (tool === 'add_record') {
-          const out = normalize({ kind: args.kind, day: args.day, context: args.context, values: args.values }, now());
+          const out = normalize({ kind: args.kind, day: args.day, context: args.context, values: args.values, ref: args.ref }, now());
           if (!out.ok) return send(res, 400, { error: out.reason });
           const r = store.addMany(sub, [out.item], 'agent', 'agent');
           return send(res, 200, { ok: true, added: r.added, duplicate: r.duplicates > 0 });   // an agent never overwrites what the person or their device recorded
@@ -94,6 +94,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
 
         if (req.method === 'GET' && path === '/api/overview') {
           const s = summarize(view(sub, null, 120, 3000), { now: now(), profile });
+          const labs = store.counts(sub).lab ? analyzeLabs(view(sub, 'lab', 3650, 500)) : null; if (labs) s.labs = labs;   // labs are infrequent, so they're read over a longer span
           return send(res, 200, { name: who.name || '', profile: shape(profile), counts: store.counts(sub), summary: s, note: DISCLAIMER });
         }
         if (req.method === 'GET' && path === '/api/records') {
@@ -102,7 +103,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
           return send(res, 200, { records: view(sub, kind, days, Math.min(Number(url.searchParams.get('limit')) || 1000, 5000)) });
         }
         if (req.method === 'POST' && path === '/api/records') {
-          const out = normalize({ kind: body.kind, ts: body.ts, day: body.day, context: body.context, values: body.values }, now());
+          const out = normalize({ kind: body.kind, ts: body.ts, day: body.day, context: body.context, values: body.values, ref: body.ref }, now());
           if (!out.ok) return send(res, 400, { error: out.reason });
           const r = store.addMany(sub, [out.item], 'manual');
           return r.added || r.replaced ? send(res, 201, { ok: true, id: r.ids[0], replaced: r.replaced > 0 }) : send(res, 409, { error: 'You already have a record for that time.' });
@@ -158,6 +159,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
           previews.set(token, { sub, items: fresh, source: 'health_connect', exp: now() + PREVIEW_MS });
           return send(res, 200, { token, expiresInMin: 15, rows: raw.length, totals: { new: fresh.length - replaces, replaces, duplicates: items.length - fresh.length, problems: problems.length }, problems: problems.slice(0, 20), sample: fresh.slice(0, 15).map(i => ({ kind: i.kind, ts: i.ts, values: i.values })) });
         }
+        if (req.method === 'GET' && path === '/api/labs/analysis') { const a = analyzeLabs(view(sub, 'lab', 3650, 500)); return send(res, 200, { analysis: a, questions: doctorQuestions(a), note: DISCLAIMER }); }
         if (req.method === 'GET' && path === '/api/labs/catalog') return send(res, 200, { tests: labCatalog() });
         // a lab report saved as a PDF: read the text, keep only test names, numbers, the lab's own ranges and the collection date; preview first
         if (req.method === 'POST' && path === '/api/import/lab-pdf') {

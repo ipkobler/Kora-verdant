@@ -41,7 +41,7 @@ Release branch: `release/1.0-Apple`. Work branches are cut from it and merged ba
 |---|---|---|
 | 1.0 | Apple | Foundation (current) |
 | 1.1 | Apple | Connections |
-| 1.2 | Apple | Labs (done: lab report PDFs, 45 tests, lab ranges); analysis still to come |
+| 1.2 | Apple | Labs and analysis (done: lab report PDFs, 45 tests, lab ranges, at-a-glance summary, changes since the last report, questions for your doctor) |
 | 1.3 | Apple | Medications and alerts (needs KORA 8.3 hooks) |
 | 1.4 | Apple | (open) |
 | 2.0 | Beet | Food: barcode scan, label photo, meal log and daily zones (moved from 1.3) |
