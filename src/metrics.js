@@ -3,6 +3,7 @@
 // cholesterol, LDL, HDL, triglycerides and glucose in mg/dL; A1C in %; vitamin D in ng/mL; TSH in mIU/L; eGFR in mL/min; hs-CRP in mg/L.
 export const LB_PER_KG = 2.2046226218;
 export const CM_PER_IN = 2.54;
+import { LAB_FIELDS } from './labs.js';
 const FUTURE_MS = 36 * 3600 * 1000, FLOOR = Date.UTC(2000, 0, 1);
 
 export const KINDS = {
@@ -11,10 +12,10 @@ export const KINDS = {
   measure:  { label: 'Body measurements', daily: false, fields: { waist_cm: [30, 250, 1], hip_cm: [40, 250, 1], chest_cm: [40, 250, 1], neck_cm: [15, 80, 1], thigh_cm: [20, 150, 1], bicep_cm: [10, 80, 1] } },
   sleep:    { label: 'Sleep', daily: true, fields: { minutes: [0, 1440, 0], deep_minutes: [0, 1440, 0], rem_minutes: [0, 1440, 0] }, required: ['minutes'] },
   heart:    { label: 'Heart rate', daily: false, fields: { bpm: [25, 250, 0] }, required: ['bpm'], contexts: ['resting', 'active', 'other'] },
-  lab:      { label: 'Lab results', daily: true, fields: { total_chol: [50, 600, 0], ldl: [10, 500, 0], hdl: [10, 200, 0], triglycerides: [20, 3000, 0], a1c: [3, 18, 1], glucose: [30, 800, 0], vit_d: [1, 200, 0], tsh: [0.01, 100, 2], egfr: [3, 200, 0], crp: [0.1, 300, 1] } },
+  lab:      { label: 'Lab results', daily: true, fields: LAB_FIELDS },
   activity: { label: 'Activity', daily: true, fields: { steps: [0, 100000, 0], active_minutes: [0, 1440, 0], calories: [0, 20000, 0] } },
 };
-export const SOURCES = ['manual', 'csv', 'health_connect', 'agent'];
+export const SOURCES = ['manual', 'csv', 'pdf', 'health_connect', 'agent'];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const round = (n, d) => Math.round(n * 10 ** d) / 10 ** d;
 
@@ -45,6 +46,16 @@ export function normalize(raw, now = Date.now()) {
   if (spec.fields.deep_minutes && (values.deep_minutes || 0) + (values.rem_minutes || 0) > values.minutes) return { ok: false, reason: 'Deep and REM sleep can’t add up to more than the night.' };
   let context;
   if (spec.contexts) { context = raw.context || 'other'; if (!spec.contexts.includes(context)) return { ok: false, reason: 'context must be resting, active or other.' }; }
-  const dkey = spec.daily ? `${raw.kind}|${day}` : raw.kind === 'heart' ? `heart|${context}|${ts.slice(0, 16)}` : `${raw.kind}|${ts.slice(0, 16)}`;
-  return { ok: true, item: { kind: raw.kind, ts, day, values: context ? { ...values, context } : values, dkey } };
+  let ref;   // a lab result may carry the lab's own reference range: { test: [low, high, highIsExclusive] }
+  if (raw.kind === 'lab' && raw.ref && typeof raw.ref === 'object') {
+    ref = {};
+    for (const [k, r] of Object.entries(raw.ref)) {
+      if (!(k in values)) continue;
+      if (!Array.isArray(r) || r.length !== 3 || !(r[0] === null || Number.isFinite(r[0])) || !(r[1] === null || Number.isFinite(r[1])) || (r[0] === null && r[1] === null)) return { ok: false, reason: `The range for ${k} isn’t valid.` };
+      ref[k] = [r[0], r[1], r[2] ? 1 : 0];
+    }
+    if (!Object.keys(ref).length) ref = undefined;
+  }
+  const dkey = raw.kind === 'lab' ? `lab|${day}|${Object.keys(values).sort().join(',')}` : spec.daily ? `${raw.kind}|${day}` : raw.kind === 'heart' ? `heart|${context}|${ts.slice(0, 16)}` : `${raw.kind}|${ts.slice(0, 16)}`;
+  return { ok: true, item: { kind: raw.kind, ts, day, values: context ? { ...values, context } : ref ? { ...values, ref } : values, dkey } };
 }

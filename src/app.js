@@ -11,8 +11,10 @@ import { mapCsv } from './csv.js';
 import { xlsxToCsv } from './xlsx.js';
 import { summarize, DISCLAIMER } from './summary.js';
 import { RANK } from './store.js';
+import { labCatalog, parseLabText, pdfToText, LAB_TESTS } from './labs.js';
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const DAYRE = /^\d{4}-\d{2}-\d{2}$/;
 const DAYMS = 86400000, PREVIEW_MS = 15 * 60000, MAX_BODY = 3 * 1024 * 1024;
 
 export const manifestFor = id => ({
@@ -23,7 +25,7 @@ export const manifestFor = id => ({
   tools: [
     { name: 'get_summary', description: 'A summary of the person’s recent health records: latest values, 7 and 30 day averages and changes, with estimates labelled.', scopes: ['health:read'], parameters: { type: 'object', properties: {} } },
     { name: 'list_records', description: 'List the person’s records, newest first.', scopes: ['health:read'], parameters: { type: 'object', properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, days: { type: 'integer', minimum: 1, maximum: 365 }, limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
-    { name: 'add_record', description: 'Add one record for the person. weight {kg}; measure {waist_cm, hip_cm, chest_cm, neck_cm, thigh_cm, bicep_cm}; body {fat_pct, water_pct, muscle_kg, bone_kg, protein_pct, visceral, bmr_kcal, body_age}; sleep {minutes, deep_minutes, rem_minutes}; heart {bpm} with context resting|active|other; activity {steps, active_minutes, calories}; lab {total_chol, ldl, hdl, triglycerides, glucose in mg/dL; a1c in %; vit_d in ng/mL; tsh in mIU/L; egfr; crp in mg/L} dated by day. Weights are in kilograms. Only record what the person actually told you.', scopes: ['health:write'], parameters: { type: 'object', required: ['kind', 'values'], properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, values: { type: 'object' }, day: { type: 'string', maxLength: 10 }, context: { type: 'string', enum: ['resting', 'active', 'other'] } } } },
+    { name: 'add_record', description: 'Add one record for the person. weight {kg}; measure {waist_cm, hip_cm, chest_cm, neck_cm, thigh_cm, bicep_cm}; body {fat_pct, water_pct, muscle_kg, bone_kg, protein_pct, visceral, bmr_kcal, body_age}; sleep {minutes, deep_minutes, rem_minutes}; heart {bpm} with context resting|active|other; activity {steps, active_minutes, calories}; lab {total_chol, ldl, hdl, triglycerides, glucose, a1c, egfr, creatinine, sodium, potassium, alt, ast, wbc, hemoglobin, platelets, vit_d, tsh, crp and other common blood tests, in the units US labs print} dated by day. Weights are in kilograms. Only record what the person actually told you.', scopes: ['health:write'], parameters: { type: 'object', required: ['kind', 'values'], properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, values: { type: 'object' }, day: { type: 'string', maxLength: 10 }, context: { type: 'string', enum: ['resting', 'active', 'other'] } } } },
   ],
   ui: { entry: '/' }, health: '/health',
 });
@@ -155,6 +157,28 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
           const token = crypto.randomBytes(16).toString('base64url');
           previews.set(token, { sub, items: fresh, source: 'health_connect', exp: now() + PREVIEW_MS });
           return send(res, 200, { token, expiresInMin: 15, rows: raw.length, totals: { new: fresh.length - replaces, replaces, duplicates: items.length - fresh.length, problems: problems.length }, problems: problems.slice(0, 20), sample: fresh.slice(0, 15).map(i => ({ kind: i.kind, ts: i.ts, values: i.values })) });
+        }
+        if (req.method === 'GET' && path === '/api/labs/catalog') return send(res, 200, { tests: labCatalog() });
+        // a lab report saved as a PDF: read the text, keep only test names, numbers, the lab's own ranges and the collection date; preview first
+        if (req.method === 'POST' && path === '/api/import/lab-pdf') {
+          sweep();
+          const mine = [...previews.values()].filter(p => p.sub === sub).length; if (mine >= 5) return send(res, 429, { error: 'Finish or wait out your other previews first.' });
+          const bytes = Buffer.from(String(body.pdf || ''), 'base64');
+          if (bytes.length < 200 || bytes.subarray(0, 5).toString('latin1') !== '%PDF-') return send(res, 400, { error: 'That doesn’t look like a PDF file.' });
+          let text; try { text = await pdfToText(bytes); } catch (e) { return send(res, 422, { error: e.message }); }
+          const r = parseLabText(text);
+          if (!r.results.length) return send(res, 422, { error: 'I couldn’t find any lab results in that PDF. It works with reports that have the tests listed as text, such as Quest. A photo or scan won’t work.' });
+          const day = DAYRE.test(body.day || '') ? body.day : r.day;
+          if (!day) return send(res, 422, { error: 'I couldn’t find the collection date. Pick the date and try again.', needDate: true, found: r.results.length });
+          const values = {}, ref = {}; for (const x of r.results) { values[x.key] = x.value; if (x.ref) ref[x.key] = x.ref; }
+          const o = normalize({ kind: 'lab', day, values, ref }, now());
+          if (!o.ok) return send(res, 400, { error: o.reason });
+          const have = store.existing(sub, [o.item.dkey]), dup = have.has(o.item.dkey);
+          const token = crypto.randomBytes(16).toString('base64url');
+          previews.set(token, { sub, items: dup ? [] : [o.item], source: 'pdf', exp: now() + PREVIEW_MS });
+          const label = Object.fromEntries(LAB_TESTS.map(t => [t.key, t]));
+          return send(res, 200, { token, expiresInMin: 15, day, fasting: r.fasting, duplicate: dup,
+            results: r.results.map(x => ({ key: x.key, label: label[x.key].label, unit: label[x.key].unit, value: x.value, ref: x.ref, flag: x.flag })), skipped: r.skipped.slice(0, 20) });
         }
         if (req.method === 'POST' && path === '/api/import/confirm') {
           sweep(); const p = previews.get(String(body.token || ''));

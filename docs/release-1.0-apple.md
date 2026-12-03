@@ -41,7 +41,7 @@ Release branch: `release/1.0-Apple`. Work branches are cut from it and merged ba
 |---|---|---|
 | 1.0 | Apple | Foundation (current) |
 | 1.1 | Apple | Connections |
-| 1.2 | Apple | Labs and analysis |
+| 1.2 | Apple | Labs (done: lab report PDFs, 45 tests, lab ranges); analysis still to come |
 | 1.3 | Apple | Food and meals |
 | 1.4 | Apple | Medications and alerts |
 | 1.5 | Apple | (open) |

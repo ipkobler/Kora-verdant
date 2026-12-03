@@ -28,8 +28,7 @@ const LABS = [
   ['egfr', 'eGFR (kidney)', 'mL/min', { min: 30, max: 120, b: [[60, 'high', 'Reduced'], [90, 'warn', 'Slightly lower'], [Infinity, 'ok', 'Normal']] }],
   ['crp', 'hs-CRP (inflammation)', 'mg/L', { min: 0, max: 6, b: [[1, 'ok', 'Low'], [3, 'warn', 'Average'], [Infinity, 'high', 'Raised']] }],
 ];
-const LABSERIES = LABS.map(([f, l, u]) => ['lab', f, `${l} (${u})`]);
-const SERIES = [['weight', 'kg', 'Weight'], ['measure', 'waist_cm', 'Waist'], ['body', 'fat_pct', 'Body fat %'], ['body', 'water_pct', 'Body water %'], ['body', 'muscle_kg', 'Muscle (kg)'], ['sleep', 'minutes', 'Sleep (hours)'], ['heart', 'bpm', 'Heart rate (bpm)'], ['activity', 'steps', 'Steps'], ...LABSERIES];
+const SERIES = [['weight', 'kg', 'Weight'], ['measure', 'waist_cm', 'Waist'], ['body', 'fat_pct', 'Body fat %'], ['body', 'water_pct', 'Body water %'], ['body', 'muscle_kg', 'Muscle (kg)'], ['sleep', 'minutes', 'Sleep (hours)'], ['heart', 'bpm', 'Heart rate (bpm)'], ['activity', 'steps', 'Steps']];
 let state = { tab: 'overview', profile: { units: 'kg' }, focus: null };
 
 const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v;   // set through the style object: the page's policy blocks style attributes
@@ -43,7 +42,10 @@ const showLen = cm => imperial() ? `${(cm / IN).toFixed(1)} in` : `${cm} cm`;
 const showHeight = cm => { if (!imperial()) return `${cm} cm`; const t = Math.round(cm / IN); return `${Math.floor(t / 12)} ft ${t % 12} in`; };
 const fmtDate = ts => new Date(ts).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 const fmtDay = d => new Date(`${d}T12:00:00`).toLocaleDateString([], { dateStyle: 'medium' });
-const describe = r => Object.entries(r.values).map(([k, v]) => k === 'kg' ? showUnit(v) : k.endsWith('_cm') ? `${k.slice(0, -3).replaceAll('_', ' ')} ${showLen(v)}` : k === 'minutes' ? `${(v / 60).toFixed(1)} h sleep` : `${k.replaceAll('_', ' ')} ${v}`).join(', ');
+let CAT = null;
+const loadCat = async () => CAT || (CAT = (await api('/api/labs/catalog')).tests);
+const labTitle = t => t.unit ? `${t.label} (${t.unit})` : t.label;
+const describe = r => r.kind === 'lab' ? (() => { const e = Object.entries(r.values).filter(([k]) => k !== 'ref'), t = Object.fromEntries((CAT || []).map(x => [x.key, x.label])); return `${e.length} result${e.length === 1 ? '' : 's'}: ${e.slice(0, 4).map(([k, v]) => `${t[k] || k.replaceAll('_', ' ')} ${v}`).join(', ')}${e.length > 4 ? `, and ${e.length - 4} more` : ''}`; })() : Object.entries(r.values).map(([k, v]) => k === 'kg' ? showUnit(v) : k.endsWith('_cm') ? `${k.slice(0, -3).replaceAll('_', ' ')} ${showLen(v)}` : k === 'minutes' ? `${(v / 60).toFixed(1)} h sleep` : `${k.replaceAll('_', ' ')} ${v}`).join(', ');
 const localInput = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 function renderTabs() {
@@ -124,7 +126,7 @@ function chart(points, label) {
   return svg;
 }
 async function overview() {
-  const o = await api('/api/overview'); state.profile = o.profile;
+  const o = await api('/api/overview'); state.profile = o.profile; const cat = await loadCat();
   const total = Object.values(o.counts).reduce((a, b) => a + b, 0);
   const box = h('div');
   if (!total) { view.replaceChildren(h('section', {}, h('h2', {}, o.name ? `Welcome, ${o.name}` : 'Welcome'), h('p', {}, 'Nothing recorded yet. Add a record by hand or import your scale’s CSV file, and your trends and summary will appear here.'), h('button', { class: 'act', onclick: () => go('add') }, 'Add a record'), h('button', { class: 'ghost', onclick: () => go('import') }, 'Import a file'))); return; }
@@ -138,7 +140,7 @@ async function overview() {
   }
   if (o.summary.estimates.bmi) cards.append(h('div', { class: 'card' }, h('div', { class: 'dim' }, 'BMI (estimate)'), h('div', { class: 'big' }, o.summary.estimates.bmi.value), h('div', { class: 'dim' }, o.summary.estimates.bmi.note)));
   if (o.summary.estimates.waist_to_height) cards.append(h('div', { class: 'card' }, h('div', { class: 'dim' }, 'Waist-to-height (estimate)'), h('div', { class: 'big' }, o.summary.estimates.waist_to_height.value), h('div', { class: 'dim' }, o.summary.estimates.waist_to_height.note)));
-  const avail = SERIES.filter(([k, f]) => o.summary.kinds[k]?.metrics[f]);
+  const avail = [...SERIES, ...cat.map(t => ['lab', t.key, labTitle(t)])].filter(([k, f]) => o.summary.kinds[k]?.metrics[f]);
   const zb = bars(o);
   const sel = h('select', { 'aria-label': 'Metric' }, avail.map(([k, f, l], i) => h('option', { value: i }, l))), rng = h('select', { 'aria-label': 'Range' }, [[30, 'Last 30 days'], [90, 'Last 90 days'], [365, 'Last year']].map(([v, l]) => h('option', { value: v }, l)));
   const holder = h('div');
@@ -217,28 +219,49 @@ async function bodyTab() {
 }
 
 
-// ---- labs: the latest result for each test as a coloured bar, with its date ----
+// ---- labs: the latest result for each test, grouped, as a bar against the lab's own range (or a general adult range when the lab's isn't known) ----
+const refDef = ([lo, hi, hx]) => {
+  const below = 'Below the lab’s range', within = 'Within the lab’s range', above = 'Above the lab’s range', top = hx ? hi : hi + 1e-9;
+  if (lo != null && hi != null) { const sp = hi - lo || 1; return { min: Math.max(0, lo - sp * 0.6), max: hi + sp * 0.6, b: [[lo, 'warn', below], [top, 'ok', within], [Infinity, 'high', above]] }; }
+  if (hi != null) return { min: 0, max: hi * 1.6, b: [[top, 'ok', within], [Infinity, 'high', above]] };
+  return { min: lo * 0.4, max: lo * 2, b: [[lo, 'warn', below], [Infinity, 'ok', within]] };
+};
+const refText = ([lo, hi, hx]) => lo != null && hi != null ? `${lo} to ${hi}` : hi != null ? `${hx ? 'under' : 'up to'} ${hi}` : `${lo} or more`;
 async function labsTab() {
   const o = await api('/api/overview'); state.profile = o.profile;
-  const m = o.summary.kinds.lab?.metrics || {};
-  const { records } = await api('/api/records?kind=lab&days=3650&limit=2000');
-  const dateOf = f => { const r = records.find(x => typeof x.values[f] === 'number'); return r ? fmtDay(r.day) : ''; };
-  const bars = LABS.filter(([f]) => m[f]).map(([f, title, unit, def]) => { const v = m[f].latest, b = bandOf(def, v);
-    return h('div', {}, zoneBar(title, `${v} ${unit}`, v, def, `Tested ${dateOf(f)}`), h('button', { class: 'ghost', onclick: () => { state.focus = ['lab', f]; go('overview'); } }, 'See the trend')); });
+  const cat = await loadCat(), { records } = await api('/api/records?kind=lab&days=3650&limit=2000');
+  const latest = {};   // newest result for each test, with the lab's range from the same report
+  for (const r of records) for (const [k, v] of Object.entries(r.values)) if (k !== 'ref' && typeof v === 'number' && !latest[k]) latest[k] = { v, day: r.day, ref: r.values.ref?.[k] || null };
+  const generic = Object.fromEntries(LABS.map(([f, , , d]) => [f, d]));
+  const groups = [...new Set(cat.map(t => t.group))].map(g => {
+    const rows = cat.filter(t => t.group === g && latest[t.key]).map(t => {
+      const x = latest[t.key], def = x.ref ? refDef(x.ref) : generic[t.key] || null, unit = t.unit ? ` ${t.unit}` : '';
+      const trend = h('button', { class: 'ghost', onclick: () => { state.focus = ['lab', t.key]; go('overview'); } }, 'See the trend');
+      if (!def) return { out: false, el: h('div', { class: 'zbar' }, h('div', { class: 'ztop' }, h('span', {}, t.label), h('strong', {}, `${x.v}${unit}`)), h('div', { class: 'zfoot' }, h('span', { class: 'dim' }, `No range reported · ${fmtDay(x.day)}`)), trend) };
+      const band = bandOf(def, x.v);
+      return { out: band.key !== 'ok', el: h('div', {}, zoneBar(t.label, `${x.v}${unit}`, x.v, def, `${x.ref ? `Lab range ${refText(x.ref)} · ` : ''}${fmtDay(x.day)}`), trend) };
+    });
+    if (!rows.length) return null;
+    const outside = rows.filter(r => r.out).length;
+    return h('details', { class: 'lgroup', open: outside > 0 }, h('summary', {}, `${g} · ${rows.length} test${rows.length === 1 ? '' : 's'}${outside ? ` · ${outside} outside range` : ''}`), ...rows.map(r => r.el));
+  }).filter(Boolean);
   view.replaceChildren(h('section', {}, h('h2', {}, 'Lab results'),
-    bars.length ? bars : [h('p', {}, 'No lab results yet. Add them by hand, or import a spreadsheet with columns such as LDL, HDL, A1C and Glucose.'), h('button', { class: 'act', onclick: () => go('add') }, 'Add lab results'), h('button', { class: 'ghost', onclick: () => go('import') }, 'Import a file')],
-    h('p', { class: 'dim' }, 'Colour and words show where each result falls on the usual adult reference range. Ranges differ between labs, ages and health conditions, and a result outside a range is not a diagnosis. Your clinician’s reading comes first.')));
+    groups.length ? groups : [h('p', {}, 'No lab results yet. Import a lab report PDF, add results by hand, or import a spreadsheet with columns such as LDL, HDL, A1C and Glucose.'), h('button', { class: 'act', onclick: () => go('import') }, 'Import a lab report'), h('button', { class: 'ghost', onclick: () => go('add') }, 'Add by hand')],
+    h('p', { class: 'dim' }, 'Colour and words show where each result falls against the range your lab printed on the report. Where a report gave none, a general adult range is used. Ranges differ between labs, ages and health conditions, and a result outside a range is not a diagnosis. Your clinician’s reading comes first.')));
 }
 
 // ---- add by hand ----
 async function add() {
-  const { profile } = await api('/api/overview'); state.profile = profile;
+  const { profile } = await api('/api/overview'); state.profile = profile; const cat = await loadCat();
+  FIELDS.lab = cat.map(t => [t.key, labTitle(t), '', 'any']);
   const kindSel = h('select', { id: 'kind' }, Object.entries(KIND).map(([k, l]) => h('option', { value: k }, l)));
   const fields = h('div'), when = h('div'), ctx = h('div'), out = h('div');
   const build = () => {
     const k = kindSel.value, daily = DAILY.has(k);
     when.replaceChildren(h('label', { for: 'when' }, daily ? 'Date' : 'Date and time'), h('input', { id: 'when', type: daily ? 'date' : 'datetime-local', value: daily ? localInput().slice(0, 10) : localInput() }));
-    fields.replaceChildren(...FIELDS[k].map(([f, l, u, step]) => [h('label', { for: 'f-' + f }, f === 'kg' ? `Weight (${profile.units})` : u === 'len' ? `${l} (${profile.units === 'lb' ? 'in' : 'cm'})` : l), h('input', { id: 'f-' + f, type: 'number', step, min: 0, inputmode: 'decimal' })]).flat());
+    const one = ([f, l, u, step]) => [h('label', { for: 'f-' + f }, f === 'kg' ? `Weight (${profile.units})` : u === 'len' ? `${l} (${profile.units === 'lb' ? 'in' : 'cm'})` : l), h('input', { id: 'f-' + f, type: 'number', step, min: 0, inputmode: 'decimal' })];
+    if (k === 'lab') { const com = new Set(cat.filter(t => t.common).map(t => t.key)); fields.replaceChildren(...FIELDS.lab.filter(x => com.has(x[0])).map(one).flat(), h('details', { class: 'lgroup' }, h('summary', {}, 'More tests (blood count, liver, electrolytes…)'), ...FIELDS.lab.filter(x => !com.has(x[0])).map(one).flat())); }
+    else fields.replaceChildren(...FIELDS[k].map(one).flat());
     ctx.replaceChildren(...(k === 'heart' ? [h('label', { for: 'ctx' }, 'When'), h('select', { id: 'ctx' }, ['resting', 'active', 'other'].map(x => h('option', { value: x }, x)))] : []));
   };
   kindSel.addEventListener('change', build); build();
@@ -277,15 +300,31 @@ function phoneSection() {
 // ---- CSV import with preview and confirm ----
 async function importTab() {
   const { profile } = await api('/api/overview'); state.profile = profile;
-  const file = h('input', { type: 'file', accept: '.csv,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', id: 'file' }), area = h('textarea', { id: 'csv', placeholder: 'Or paste the file’s contents here', 'aria-label': 'CSV text' });
+  const file = h('input', { type: 'file', accept: '.csv,.xlsx,.pdf,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', id: 'file' }), area = h('textarea', { id: 'csv', placeholder: 'Or paste the file’s contents here', 'aria-label': 'CSV text' });
   const unit = h('select', { id: 'unit' }, [['', 'Weight unit: from the file'], ['kg', 'Weights are kg'], ['lb', 'Weights are lb']].map(([v, l]) => h('option', { value: v }, l)));
   const order = h('select', { id: 'order' }, [['', 'Date order: guess'], ['mdy', 'Month/day/year'], ['dmy', 'Day/month/year']].map(([v, l]) => h('option', { value: v }, l)));
   const out = h('div');
-  let xlsx = '';
-  file.addEventListener('change', async () => { const f = file.files[0]; xlsx = ''; if (!f) return;
+  let xlsx = '', pdf = '';
+  const labday = h('input', { id: 'labday', type: 'date', 'aria-label': 'Report date' });
+  const b64 = async f => { const b = new Uint8Array(await f.arrayBuffer()); let t = ''; for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(t); };
+  const labPreview = async () => {
+    const cat = await loadCat(), p = await api('/api/import/lab-pdf', 'POST', { pdf, day: labday.value || undefined }), L = Object.fromEntries(cat.map(t => [t.key, t]));
+    const flag = x => x.flag === 'H' ? 'High' : x.flag === 'L' ? 'Low' : '';
+    const box = h('section', {}, h('h2', {}, 'Check before saving'), h('p', {}, `${p.results.length} result${p.results.length === 1 ? '' : 's'} from a report collected ${fmtDay(p.day)}.${p.fasting === true ? ' Marked fasting.' : p.fasting === false ? ' Marked not fasting.' : ''}`),
+      p.duplicate ? h('p', { class: 'dim' }, 'You already saved this report, so there is nothing new to add.') : null,
+      h('table', {}, h('tr', {}, h('th', {}, 'Test'), h('th', {}, 'Result'), h('th', {}, 'Lab range')), ...p.results.map(x => h('tr', {}, h('td', {}, x.label), h('td', {}, `${x.value}${x.unit ? ' ' + x.unit : ''}${flag(x) ? ' · ' + flag(x) : ''}`), h('td', { class: 'dim' }, x.ref ? refText(x.ref) : '—')))),
+      p.skipped.length ? h('p', { class: 'dim' }, `Not saved (not on Verdant’s list yet): ${p.skipped.join(', ')}.`) : null,
+      h('p', { class: 'dim' }, 'Only test names, results, the lab’s ranges and the collection date are kept. Your name, birth date, ids, doctor and the PDF itself are not.'),
+      h('button', { class: 'act', disabled: p.duplicate, onclick: async () => { try { const c = await api('/api/import/confirm', 'POST', { token: p.token }); out.replaceChildren(note(`Saved ${p.results.length} lab results.`), h('button', { class: 'act', onclick: () => go('labs') }, 'See my labs')); } catch (e) { out.replaceChildren(note(e.message, true)); } } }, 'Save these'),
+      h('button', { class: 'ghost', onclick: () => out.replaceChildren() }, 'Cancel'));
+    out.replaceChildren(box);
+  };
+  file.addEventListener('change', async () => { const f = file.files[0]; xlsx = ''; pdf = ''; if (!f) return;
+    if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') { if (f.size > 2 * 1024 * 1024) { out.replaceChildren(note('That PDF is over 2 MB. Lab reports are usually much smaller.', true)); return; } pdf = await b64(f); area.value = ''; area.placeholder = `Lab report ready: ${f.name}`; return; }
     if (/\.xlsx$/i.test(f.name)) { const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); xlsx = btoa(s); area.value = ''; area.placeholder = `Excel file ready: ${f.name}`; } else area.value = await f.text(); });
   const preview = async () => {
     try {
+      if (pdf) return await labPreview();
       const p = await api('/api/import/preview', 'POST', { csv: xlsx ? undefined : area.value, xlsx: xlsx || undefined, unit: unit.value || undefined, dateOrder: order.value || undefined, tzOffsetMin: new Date().getTimezoneOffset() });
       const map = h('table', {}, h('tr', {}, h('th', {}, 'Your column'), h('th', {}, 'Becomes')), h('tr', {}, h('td', {}, p.dateColumn), h('td', {}, 'Date and time')), ...Object.entries(p.mapping).map(([k, col]) => h('tr', {}, h('td', {}, col), h('td', {}, k.replace('.', ': ').replaceAll('_', ' ')))));
       const rows = h('table', {}, h('tr', {}, h('th', {}, 'When'), h('th', {}, 'Record')), ...p.sample.map(r => h('tr', {}, h('td', {}, fmtDate(r.ts)), h('td', {}, `${KIND[r.kind]}: ${describe(r)}`))));
@@ -298,7 +337,7 @@ async function importTab() {
       out.replaceChildren(box);
     } catch (e) { out.replaceChildren(note(e.message, true)); }
   };
-  view.replaceChildren(h('section', {}, h('h2', {}, 'Import a file'), h('p', { class: 'dim' }, 'A CSV or Excel (.xlsx) file, for example the export from your Arboleaf scale. You’ll see exactly what will be saved before anything is.'), h('label', { for: 'file' }, 'Choose a file'), file, area, h('div', { class: 'row' }, unit, order), h('button', { class: 'act', onclick: preview }, 'Preview'), out), phoneSection());
+  view.replaceChildren(h('section', {}, h('h2', {}, 'Import a file'), h('p', { class: 'dim' }, 'A CSV or Excel (.xlsx) file, for example the export from your Arboleaf scale, or a lab report saved as a PDF (such as Quest). You’ll see exactly what will be saved before anything is.'), h('label', { for: 'file' }, 'Choose a file'), file, area, h('label', { for: 'labday' }, 'Lab report date (only if the report’s date can’t be found)'), labday, h('div', { class: 'row' }, unit, order), h('button', { class: 'act', onclick: preview }, 'Preview'), out), phoneSection());
 }
 
 // ---- records ----

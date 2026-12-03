@@ -38,3 +38,6 @@ svg.chart{width:100%;height:auto;background:var(--field);border-radius:8px}foote
 .bodystage .pill.on{border-color:var(--accent);background:var(--panel)}
 button.ghost[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 .bodystage svg.lead{pointer-events:none}.bodystage .pill{background:rgba(10,20,36,.82);color:#e6f2fa}.bodystage .pill span{color:#a9c1d2}
+
+.lgroup{border-top:1px solid var(--line);padding:4px 0}
+.lgroup>summary{cursor:pointer;font-weight:600;padding:10px 0}

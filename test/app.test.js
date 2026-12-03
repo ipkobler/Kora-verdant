@@ -216,7 +216,8 @@ test('1.2: lab results are validated, kept in US units, one set per day, and sum
   const as = token({ now: NOW });
   const post = body => a.call('/api/records', { as, method: 'POST', body });
   assert.equal((await post({ kind: 'lab', day: '2026-11-20', values: { ldl: 112, hdl: 55, a1c: 5.4, glucose: 92 } })).status, 201);
-  assert.equal((await post({ kind: 'lab', day: '2026-11-20', values: { ldl: 100 } })).status, 409, 'the same day is not saved twice');
+  assert.equal((await post({ kind: 'lab', day: '2026-11-20', values: { ldl: 100, hdl: 50, a1c: 5.5, glucose: 90 } })).status, 409, 'the same tests on the same day are not saved twice');
+  assert.equal((await post({ kind: 'lab', day: '2026-11-20', values: { tsh: 2.1 } })).status, 201, 'another panel the same day is kept');
   assert.equal((await post({ kind: 'lab', day: '2026-12-01', values: { a1c: 25 } })).status, 400, 'out of range is refused');
   assert.equal((await post({ kind: 'lab', day: '2026-12-01', values: { weight: 80 } })).status, 400, 'not a lab field');
   assert.equal((await post({ kind: 'lab', day: '2026-12-01', values: { ldl: 95, a1c: 5.3 } })).status, 201);
@@ -230,4 +231,21 @@ test('1.2: lab columns are recognised in a file, and mmol/L is converted to mg/d
   const v = m.items[0].values; assert.equal(m.items[0].kind, 'lab');
   assert.equal(v.ldl, 116); assert.equal(v.hdl, 55); assert.equal(v.triglycerides, 140); assert.equal(v.a1c, 5.6);
   assert.equal(v.glucose, 90); assert.equal(v.vit_d, 30); assert.equal(v.tsh, 2.1);
+});
+
+test('1.2: a lab report PDF is previewed, keeps only results, ranges and the date, and a repeat adds nothing', async t => {
+  const { readFileSync } = await import('node:fs');
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const as = token({ now: NOW }), pdf = readFileSync(new URL('./fixtures/lab-sample.pdf', import.meta.url)).toString('base64');
+  const pv = (await a.call('/api/import/lab-pdf', { as, method: 'POST', body: { pdf } })).json;
+  assert.equal(pv.day, '2026-03-05'); assert.equal(pv.fasting, true); assert.equal(pv.results.length, 5); assert.deepEqual(pv.skipped, ['SOMETHING ODD']);
+  const ldl = pv.results.find(r => r.key === 'ldl'); assert.equal(ldl.value, 128); assert.deepEqual(ldl.ref, [null, 100, 1]); assert.equal(ldl.flag, 'H');
+  assert.equal((await a.call('/api/records?kind=lab', { as })).json.records.length, 0, 'nothing saved until confirmed');
+  assert.equal((await a.call('/api/import/confirm', { as, method: 'POST', body: { token: pv.token } })).json.added, 1);
+  const rec = (await a.call('/api/records?kind=lab&days=3650', { as })).json.records[0];
+  assert.equal(rec.source, 'pdf'); assert.equal(rec.values.hdl, 62); assert.deepEqual(rec.values.ref.hdl, [50, null, 0]);
+  assert.ok(!JSON.stringify(rec).includes('TEST,PERSON') && !JSON.stringify(rec).includes('1980'), 'no identity from the report is kept');
+  const again = (await a.call('/api/import/lab-pdf', { as, method: 'POST', body: { pdf } })).json; assert.equal(again.duplicate, true);
+  assert.equal((await a.call('/api/import/lab-pdf', { as, method: 'POST', body: { pdf: Buffer.from('not a pdf at all'.repeat(20)).toString('base64') } })).status, 400);
+  assert.equal((await a.call('/api/labs/catalog', { as })).json.tests.find(x => x.key === 'alt').unit, 'U/L');
 });
