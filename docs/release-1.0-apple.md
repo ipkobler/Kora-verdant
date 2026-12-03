@@ -42,11 +42,11 @@ Release branch: `release/1.0-Apple`. Work branches are cut from it and merged ba
 | 1.0 | Apple | Foundation (current) |
 | 1.1 | Apple | Connections |
 | 1.2 | Apple | Labs (done: lab report PDFs, 45 tests, lab ranges); analysis still to come |
-| 1.3 | Apple | Food and meals |
-| 1.4 | Apple | Medications and alerts |
-| 1.5 | Apple | (open) |
+| 1.3 | Apple | Medications and alerts (needs KORA 8.3 hooks) |
+| 1.4 | Apple | (open) |
+| 2.0 | Beet | Food: barcode scan, label photo, meal log and daily zones (moved from 1.3) |
 
-Names go with major releases only: all of 1.x is Apple, and the next major (2.0) would be Beet, then Cherry, Daikon and so on, alphabetically with fruit and vegetable alternating. The whole plan is release 1, 1.0 through 1.5, and no 2.0 is planned yet. Fixes between steps are 1.0.1, 1.1.1 and so on.
+Names go with major releases only: all of 1.x is Apple, and the next major (2.0) would be Beet, then Cherry, Daikon and so on, alphabetically with fruit and vegetable alternating. Release 1 runs 1.0 through 1.4; 2.0 Beet is the food release. Fixes between steps are 1.0.1, 1.1.1 and so on.
 
 ### Verdant 1.0 Apple — foundation
 - Pairs with KORA using the module key, SSO, on/off, per-person data.
