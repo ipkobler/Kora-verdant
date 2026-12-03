@@ -29,6 +29,14 @@ export function summarize(records, { now = Date.now(), profile = {}, units } = {
   if (kg && profile.height_cm > 100 && profile.height_cm < 250) estimates.bmi = { value: Math.round((kg / (profile.height_cm / 100) ** 2) * 10) / 10, note: 'Estimate from your latest weight and height. A rough screening number, not a measure of health.' };
   const waist = out.measure?.metrics.waist_cm?.latest;
   if (waist && profile.height_cm > 100 && profile.height_cm < 250) estimates.waist_to_height = { value: Math.round((waist / profile.height_cm) * 100) / 100, note: 'Estimate: waist divided by height. A rough screening number, not a diagnosis.' };
+  const hip = out.measure?.metrics.hip_cm?.latest;
+  if (waist && hip) estimates.waist_to_hip = { value: Math.round((waist / hip) * 100) / 100, note: 'Estimate: waist divided by hips. A rough screening number, not a diagnosis.' };
+  if (kg && profile.goal_kg) {
+    const start = profile.goal_start_kg ?? null, remaining = Math.round((profile.goal_kg - kg) * 10) / 10;
+    const total = start != null ? profile.goal_kg - start : null;
+    estimates.goal = { goal_kg: profile.goal_kg, start_kg: start, remaining_kg: remaining, direction: remaining === 0 ? 'reached' : remaining < 0 ? 'lose' : 'gain',
+      percent: total ? Math.max(0, Math.min(100, Math.round(((kg - start) / total) * 100))) : null, note: 'Your own target. Progress is measured from the weight on the day you set it.' };
+  }
   const person = { units: units || profile.units || 'kg', ...(profile.height_cm ? { height_cm: profile.height_cm } : {}), ...(profile.birth_year ? { age: new Date(now).getUTCFullYear() - profile.birth_year } : {}), ...(profile.sex ? { sex: profile.sex } : {}) };
   return { asOf: new Date(now).toISOString(), person, weightLb: kg ? Math.round(kg * LB_PER_KG * 10) / 10 : undefined, kinds: out, estimates, note: DISCLAIMER };
 }

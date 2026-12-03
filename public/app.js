@@ -15,9 +15,10 @@ const FIELDS = {
   activity: [['steps', 'Steps', '', 1], ['active_minutes', 'Active minutes', 'min', 1], ['calories', 'Calories burned', 'kcal', 1]],
 };
 const SERIES = [['weight', 'kg', 'Weight'], ['measure', 'waist_cm', 'Waist'], ['body', 'fat_pct', 'Body fat %'], ['body', 'water_pct', 'Body water %'], ['body', 'muscle_kg', 'Muscle (kg)'], ['sleep', 'minutes', 'Sleep (hours)'], ['heart', 'bpm', 'Heart rate (bpm)'], ['activity', 'steps', 'Steps']];
-let state = { tab: 'overview', profile: { units: 'kg' } };
+let state = { tab: 'overview', profile: { units: 'kg' }, focus: null };
 
-const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); } for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e; };
+const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v;   // set through the style object: the page's policy blocks style attributes
+          else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); } for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e; };
 const api = async (path, method = 'GET', body) => { const r = await fetch(P + path, { method, headers: body !== undefined ? { 'content-type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Something went wrong.'); return j; };
 const note = (text, err) => h('div', { class: 'msg' + (err ? ' err' : ''), role: err ? 'alert' : 'status' }, text);
 const showUnit = kg => state.profile.units === 'lb' ? `${(kg * LB).toFixed(1)} lb` : `${kg} kg`;
@@ -31,10 +32,65 @@ const describe = r => Object.entries(r.values).map(([k, v]) => k === 'kg' ? show
 const localInput = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 function renderTabs() {
-  tabs.replaceChildren(...[['overview', 'Overview'], ['add', 'Add'], ['import', 'Import'], ['records', 'Records'], ['profile', 'Profile'], ['privacy', 'You & privacy']].map(([id, label]) =>
+  tabs.replaceChildren(...[['overview', 'Overview'], ['body', 'Body'], ['add', 'Add'], ['import', 'Import'], ['records', 'Records'], ['profile', 'Profile'], ['privacy', 'You & privacy']].map(([id, label]) =>
     h('button', { role: 'tab', 'aria-selected': String(state.tab === id), onclick: () => go(id) }, label)));
 }
-async function go(tab) { state.tab = tab; renderTabs(); view.replaceChildren(h('p', { class: 'dim' }, 'Loading…')); try { await ({ overview, add, import: importTab, records, profile: profileTab, privacy })[tab](); } catch (e) { view.replaceChildren(note(e.message, true)); } }
+let cleanup = null;
+async function go(tab) { if (cleanup) { cleanup(); cleanup = null; } state.tab = tab; renderTabs(); view.replaceChildren(h('p', { class: 'dim' }, 'Loading…')); try { await ({ overview, body: bodyTab, add, import: importTab, records, profile: profileTab, privacy })[tab](); } catch (e) { view.replaceChildren(note(e.message, true)); } }
+
+
+// ---- zones: rough screening ranges, shown as colour AND words so colour alone never carries the meaning ----
+// Each band is [upper limit, key, words]; the last limit is Infinity. These are population screening ranges, not a diagnosis.
+const ZW = { low: 'Low', ok: 'In range', warn: 'Watch', high: 'High' };
+const BANDS = {
+  bmi: { min: 15, max: 40, b: [[18.5, 'low', 'Under range'], [25, 'ok', 'Healthy range'], [30, 'warn', 'Over range'], [Infinity, 'high', 'Well over range']] },
+  whtr: { min: 0.3, max: 0.7, b: [[0.4, 'low', 'Low'], [0.5, 'ok', 'Healthy range'], [0.6, 'warn', 'Raised'], [Infinity, 'high', 'High']] },
+  waist: { female: { min: 60, max: 130, b: [[80, 'ok', 'Lower risk'], [88, 'warn', 'Raised risk'], [Infinity, 'high', 'High risk']] }, male: { min: 60, max: 140, b: [[94, 'ok', 'Lower risk'], [102, 'warn', 'Raised risk'], [Infinity, 'high', 'High risk']] } },
+  whr: { female: { min: 0.6, max: 1.1, b: [[0.85, 'ok', 'Lower risk'], [0.9, 'warn', 'Raised risk'], [Infinity, 'high', 'High risk']] }, male: { min: 0.6, max: 1.2, b: [[0.9, 'ok', 'Lower risk'], [1.0, 'warn', 'Raised risk'], [Infinity, 'high', 'High risk']] } },
+  fat: { female: { min: 0, max: 50, b: [[14, 'low', 'Low'], [31, 'ok', 'Healthy range'], [36, 'warn', 'Higher'], [Infinity, 'high', 'High']] }, male: { min: 0, max: 45, b: [[8, 'low', 'Low'], [20, 'ok', 'Healthy range'], [25, 'warn', 'Higher'], [Infinity, 'high', 'High']] } },
+  rhr: { min: 35, max: 120, b: [[60, 'low', 'Low (common in fit people)'], [80, 'ok', 'Typical'], [100, 'warn', 'Higher'], [Infinity, 'high', 'High']] },
+  sleep: { min: 3, max: 12, b: [[6, 'high', 'Short'], [7, 'warn', 'A little short'], [9.01, 'ok', 'Good'], [Infinity, 'warn', 'Long']] },
+  steps: { min: 0, max: 12000, b: [[5000, 'high', 'Low'], [8000, 'warn', 'Moderate'], [Infinity, 'ok', 'Active']] },
+};
+const bandOf = (def, v) => { const i = def.b.findIndex(([m]) => v < m); const [, key, words] = def.b[i < 0 ? def.b.length - 1 : i]; return { key, words }; };
+const sexBands = (tbl, sex) => (sex === 'female' || sex === 'male') ? tbl[sex] : null;
+function zoneBar(title, valueText, v, def, hint) {
+  const span = def.max - def.min, pct = x => Math.max(0, Math.min(100, ((x - def.min) / span) * 100));
+  let from = def.min; const segs = def.b.map(([m, key]) => { const to = Math.min(m, def.max), w = Math.max(0, pct(to) - pct(from)); from = to; return h('span', { class: 'seg z-' + key, style: `width:${w}%` }); });
+  const b = bandOf(def, v);
+  return h('div', { class: 'zbar' }, h('div', { class: 'ztop' }, h('span', {}, title), h('strong', {}, valueText)), h('div', { class: 'ztrack', role: 'img', 'aria-label': `${title}: ${valueText}, ${b.words}` }, ...segs, h('i', { class: 'zmark', style: `left:${pct(v)}%` })), h('div', { class: 'zfoot' }, h('span', { class: 'zpill zt-' + b.key }, b.words), hint ? h('span', { class: 'dim' }, hint) : null));
+}
+function goalBar(profile, kg) {
+  const goal = profile.goal_kg, start = profile.goal_start_kg; if (!goal || kg == null) return null;
+  const remaining = Math.round((goal - kg) * 10) / 10, reached = Math.abs(remaining) < 0.05;
+  let pct = null; if (start != null && start !== goal) pct = Math.round(((kg - start) / (goal - start)) * 100);
+  const key = reached ? 'ok' : pct == null ? 'warn' : pct < 0 ? 'high' : pct < 50 ? 'warn' : 'ok';
+  const words = reached ? 'Goal reached' : pct == null ? `${showUnit(Math.abs(remaining))} to go` : pct < 0 ? 'Moving away from your goal' : pct < 50 ? 'Getting started' : 'Past halfway';
+  const fill = reached ? 100 : pct == null ? 0 : Math.max(0, Math.min(100, pct));
+  return h('div', { class: 'zbar' }, h('div', { class: 'ztop' }, h('span', {}, 'Goal weight'), h('strong', {}, `${showUnit(kg)} → ${showUnit(goal)}`)),
+    h('div', { class: 'ztrack goal', role: 'img', 'aria-label': `Goal progress: ${reached ? 'reached' : pct == null ? 'no starting point' : pct + ' percent'}` }, h('span', { class: 'seg z-' + key + ' solid', style: `width:${fill}%` })),
+    h('div', { class: 'zfoot' }, h('span', { class: 'zpill zt-' + key }, words), h('span', { class: 'dim' }, reached ? '' : `${showUnit(Math.abs(remaining))} ${remaining < 0 ? 'to lose' : 'to gain'}${pct != null && pct >= 0 ? ` · ${pct}% there` : ''}`)));
+}
+// Every number the bars and the body page need, from the overview.
+function figures(o) {
+  const k = o.summary.kinds, m = (kind, f) => k[kind]?.metrics[f], p = o.profile, e = o.summary.estimates;
+  return { p, kg: m('weight', 'kg')?.latest ?? null, bmi: e.bmi?.value ?? null, whtr: e.waist_to_height?.value ?? null, whr: e.waist_to_hip?.value ?? null,
+    waist: m('measure', 'waist_cm')?.latest ?? null, fat: m('body', 'fat_pct')?.latest ?? null, rhr: m('heart', 'bpm')?.avg7 ?? m('heart', 'bpm')?.latest ?? null,
+    sleep: (m('sleep', 'minutes')?.avg7 ?? m('sleep', 'minutes')?.latest) != null ? (m('sleep', 'minutes').avg7 ?? m('sleep', 'minutes').latest) / 60 : null, steps: m('activity', 'steps')?.avg7 ?? m('activity', 'steps')?.latest ?? null };
+}
+function bars(o) {
+  const f = figures(o), sex = f.p.sex, out = [];
+  const g = goalBar(f.p, f.kg); if (g) out.push(g);
+  if (f.bmi != null) out.push(zoneBar('BMI (estimate)', String(f.bmi), f.bmi, BANDS.bmi));
+  if (f.whtr != null) out.push(zoneBar('Waist-to-height (estimate)', String(f.whtr), f.whtr, BANDS.whtr, 'Keep your waist under half your height'));
+  const wd = sexBands(BANDS.waist, sex); if (f.waist != null && wd) out.push(zoneBar('Waist', showLen(f.waist), f.waist, wd));
+  const rd = sexBands(BANDS.whr, sex); if (f.whr != null && rd) out.push(zoneBar('Waist-to-hip (estimate)', String(f.whr), f.whr, rd));
+  const fd = sexBands(BANDS.fat, sex); if (f.fat != null && fd) out.push(zoneBar('Body fat', `${f.fat}%`, f.fat, fd));
+  if (!out.length) return null;
+  const needSex = !sex && (f.waist != null || f.fat != null);
+  return h('section', {}, h('h2', {}, 'Where you are'), ...out, needSex ? h('p', { class: 'dim' }, 'Set your sex on the Profile page to see waist and body-fat ranges.') : null,
+    h('p', { class: 'dim' }, 'Rough screening ranges for adults, shown in colour and in words. They are not a diagnosis and don’t fit everyone.'));
+}
 
 // ---- overview + chart ----
 function chart(points, label) {
@@ -67,14 +123,56 @@ async function overview() {
   if (o.summary.estimates.bmi) cards.append(h('div', { class: 'card' }, h('div', { class: 'dim' }, 'BMI (estimate)'), h('div', { class: 'big' }, o.summary.estimates.bmi.value), h('div', { class: 'dim' }, o.summary.estimates.bmi.note)));
   if (o.summary.estimates.waist_to_height) cards.append(h('div', { class: 'card' }, h('div', { class: 'dim' }, 'Waist-to-height (estimate)'), h('div', { class: 'big' }, o.summary.estimates.waist_to_height.value), h('div', { class: 'dim' }, o.summary.estimates.waist_to_height.note)));
   const avail = SERIES.filter(([k, f]) => o.summary.kinds[k]?.metrics[f]);
+  const zb = bars(o);
   const sel = h('select', { 'aria-label': 'Metric' }, avail.map(([k, f, l], i) => h('option', { value: i }, l))), rng = h('select', { 'aria-label': 'Range' }, [[30, 'Last 30 days'], [90, 'Last 90 days'], [365, 'Last year']].map(([v, l]) => h('option', { value: v }, l)));
   const holder = h('div');
   const draw = async () => { const [k, f, l] = avail[sel.value]; const { records } = await api(`/api/records?kind=${k}&days=${rng.value}&limit=2000`);
     const pts = records.filter(r => typeof r.values[f] === 'number' && (k !== 'heart' || r.values.context === 'resting' || records.every(x => x.values.context !== 'resting'))).map(r => ({ t: Date.parse(r.ts), v: f === 'kg' && imperial() ? r.values[f] * LB : f.endsWith('_cm') && imperial() ? r.values[f] / IN : f === 'minutes' ? r.values[f] / 60 : r.values[f] })).sort((a, b) => a.t - b.t);
     holder.replaceChildren(chart(pts, l)); };
   sel.addEventListener('change', draw); rng.addEventListener('change', draw);
-  view.replaceChildren(cards, h('section', {}, h('h2', {}, 'Trend'), h('div', { class: 'row' }, sel, rng), holder));
+  const fi = state.focus ? avail.findIndex(([k, f]) => k === state.focus[0] && f === state.focus[1]) : -1; state.focus = null; if (fi >= 0) sel.value = String(fi);
+  view.replaceChildren(...(zb ? [zb] : []), cards, h('section', {}, h('h2', {}, 'Trend'), h('div', { class: 'row' }, sel, rng), holder));
   if (avail.length) draw();
+}
+
+
+// ---- body: a generated 3D figure whose regions are coloured by your numbers. Illustrative, not your real shape. ----
+async function bodyTab() {
+  const o = await api('/api/overview'); state.profile = o.profile;
+  const f = figures(o), sex = f.p.sex, css = getComputedStyle(document.documentElement), col = k => css.getPropertyValue('--z-' + k).trim() || '#6c7a88';
+  const none = { key: 'none', words: 'No data yet' };
+  const R = (id, label, value, band, hint, focus, add) => ({ id, label, value, band: band || none, hint, focus, add });
+  const wd = sexBands(BANDS.waist, sex), rd = sexBands(BANDS.whr, sex), fd = sexBands(BANDS.fat, sex);
+  const regions = [
+    R('head', 'Sleep', f.sleep != null ? `${f.sleep.toFixed(1)} h a night (7-day average)` : '—', f.sleep != null ? bandOf(BANDS.sleep, f.sleep) : null, 'Most adults do best on about 7 to 9 hours.', ['sleep', 'minutes'], 'sleep'),
+    R('chest', 'Heart', f.rhr != null ? `${Math.round(f.rhr)} bpm resting` : '—', f.rhr != null ? bandOf(BANDS.rhr, f.rhr) : null, 'Resting heart rate. A lower number is common in people who are fit.', ['heart', 'bpm'], 'heart'),
+    R('arms', 'Body fat', f.fat != null ? `${f.fat}%` : '—', f.fat != null && fd ? bandOf(fd, f.fat) : (f.fat != null ? { key: 'none', words: 'Set your sex on the Profile page for a range' } : null), 'Body fat from your scale. Ranges depend on sex and age.', ['body', 'fat_pct'], 'body'),
+    R('torso', 'Weight', f.kg != null ? showUnit(f.kg) + (f.bmi != null ? ` · BMI ${f.bmi}` : '') : '—', f.bmi != null ? bandOf(BANDS.bmi, f.bmi) : null, f.p.goal_kg ? `Your goal is ${showUnit(f.p.goal_kg)}.` : 'BMI is a rough screening number. Set a goal on the Profile page.', ['weight', 'kg'], 'weight'),
+    R('waist', 'Waist', f.waist != null ? `${showLen(f.waist)}${f.whtr != null ? ` · ${f.whtr} of your height` : ''}` : '—', f.whtr != null ? bandOf(BANDS.whtr, f.whtr) : (f.waist != null && wd ? bandOf(wd, f.waist) : null), 'Waist compared with height. Under half your height is the usual aim.', ['measure', 'waist_cm'], 'measure'),
+    R('hips', 'Waist-to-hip', f.whr != null ? String(f.whr) : '—', f.whr != null && rd ? bandOf(rd, f.whr) : (f.whr != null ? { key: 'none', words: 'Set your sex on the Profile page for a range' } : null), 'Needs both a waist and a hip measurement.', ['measure', 'waist_cm'], 'measure'),
+    R('legs', 'Activity', f.steps != null ? `${Math.round(f.steps).toLocaleString()} steps a day` : '—', f.steps != null ? bandOf(BANDS.steps, f.steps) : null, 'Daily steps, 7-day average.', ['activity', 'steps'], 'activity'),
+  ];
+  const by = Object.fromEntries(regions.map(r => [r.id, r]));
+  const panel = h('div', { class: 'rpanel', 'aria-live': 'polite' }), stage = h('div', { class: 'bodystage' }), list = h('div', { class: 'rlist' });
+  let current = null, three = null;
+  const select = id => {
+    current = id; const r = by[id];
+    panel.replaceChildren(h('div', { class: 'dim' }, r.label), h('div', { class: 'big' }, r.value), h('div', {}, h('span', { class: 'zpill zt-' + r.band.key }, r.band.words)), h('p', { class: 'dim' }, r.hint),
+      h('div', {}, r.value === '—' ? h('button', { class: 'act', onclick: () => go('add') }, 'Add a record') : h('button', { class: 'act', onclick: () => { state.focus = r.focus; go('overview'); } }, 'See the trend'), h('button', { class: 'ghost', style: 'margin-left:6px', onclick: () => go('add') }, 'Add a record')));
+    for (const b of list.children) b.setAttribute('aria-pressed', String(b.dataset.id === id));
+    three?.select(id);
+  };
+  for (const r of regions) list.append(h('button', { class: 'ghost rbtn', 'data-id': r.id, 'aria-pressed': 'false', onclick: () => select(r.id) }, h('i', { class: 'dot z-' + r.band.key }), `${r.label}: `, h('span', { class: 'dim' }, r.band.words)));
+  view.replaceChildren(h('section', {}, h('h2', {}, 'Your body'), h('p', { class: 'dim' }, 'Drag to turn the figure. Tap a part to see the numbers behind its colour. The figure is a generated illustration, not your real shape.'), stage, list, panel,
+    h('p', { class: 'dim' }, 'Colours are rough screening ranges for adults and are always shown in words too. They are not a diagnosis.')));
+  select('torso');
+  try {
+    const m = await import(P + '/body.js');
+    three = await m.mount(stage, Object.fromEntries(regions.map(r => [r.id, col(r.band.key)])), { onPick: id => select(id), build: f.bmi != null ? f.bmi : 22 });
+    if (state.tab !== 'body') { three.destroy(); three = null; return; }
+    three.select(current);
+  } catch (e) { stage.replaceChildren(h('p', { class: 'dim' }, 'The 3D view isn’t available on this device, but the list below shows everything.')); }
+  cleanup = () => { three?.destroy(); three = null; };
 }
 
 // ---- add by hand ----
@@ -168,18 +266,23 @@ async function profileTab() {
   system.addEventListener('change', () => { // keep what was typed: convert between the two height boxes
     if (system.value === 'imperial' && cm.value !== '') { const t = Math.round(Number(cm.value) / IN); ft.value = Math.floor(t / 12); inch.value = t % 12; }
     if (system.value === 'metric' && ft.value !== '') cm.value = (((Number(ft.value) * 12) + Number(inch.value || 0)) * IN).toFixed(1);
+    if (goalIn.value !== '') { const g = Number(goalIn.value); goalIn.value = (system.value === 'imperial' ? g * LB : g / LB).toFixed(1); }
+    goalStart = goalIn.value; goalLabel.textContent = `Goal weight (${system.value === 'imperial' ? 'lb' : 'kg'}, optional)`;
     setHeightRow(); }); setHeightRow();
+  const goalIn = h('input', { id: 'goal', type: 'number', min: 20, max: 700, step: 0.1, inputmode: 'decimal', value: p.goal_kg != null ? (p.units === 'lb' ? (p.goal_kg * LB).toFixed(1) : p.goal_kg) : '' });
+  let goalStart = goalIn.value; const goalLabel = h('label', { for: 'goal' }, `Goal weight (${p.units === 'lb' ? 'lb' : 'kg'}, optional)`);
   const born = h('input', { id: 'born', type: 'number', min: 1900, max: new Date().getFullYear(), value: p.birth_year ?? '' });
   const sex = h('select', { id: 'sex' }, opt('', 'Prefer not to say', p.sex ?? ''), opt('female', 'Female', p.sex), opt('male', 'Male', p.sex), opt('other', 'Other', p.sex));
   const persona = h('select', { id: 'persona' }, opt('', 'No preference', p.persona ?? ''), opt('female', 'Female', p.persona), opt('male', 'Male', p.persona));
   const msg = h('div');
   const save = async () => { try {
     const imp = system.value === 'imperial', hv = imp ? (ft.value === '' && inch.value === '' ? null : ((Number(ft.value || 0) * 12) + Number(inch.value || 0)) * IN) : (cm.value === '' ? null : Number(cm.value));
-    const r = await api('/api/profile', 'PUT', { system: system.value, height_cm: hv, birth_year: born.value === '' ? null : Number(born.value), sex: sex.value || null, persona: persona.value || null });
-    state.profile = r.profile; msg.replaceChildren(note('Saved.')); setHeightRow();
+    const gv = goalIn.value === '' ? null : (system.value === 'imperial' ? Number(goalIn.value) / LB : Number(goalIn.value)), goalPart = goalIn.value === goalStart ? {} : { goal_kg: gv };   // only send the goal if it was touched, so rounding can't quietly restart its progress
+    const r = await api('/api/profile', 'PUT', { system: system.value, height_cm: hv, ...goalPart, birth_year: born.value === '' ? null : Number(born.value), sex: sex.value || null, persona: persona.value || null });
+    state.profile = r.profile; goalStart = goalIn.value; msg.replaceChildren(note('Saved.')); setHeightRow();
   } catch (e) { msg.replaceChildren(note(e.message, true)); } };
   view.replaceChildren(h('section', {}, h('h2', {}, 'Your profile'), h('p', { class: 'dim' }, 'All optional. Height, birth year and sex are used for estimates and, later, for reference ranges. They are never used to label you.'),
-    h('label', { for: 'system' }, 'Units'), system, heightRow, h('label', { for: 'born' }, 'Birth year'), born, h('label', { for: 'sex' }, 'Sex'), sex,
+    h('label', { for: 'system' }, 'Units'), system, heightRow, goalLabel, goalIn, p.goal_start_kg != null && p.goal_kg != null ? h('p', { class: 'dim' }, `Started at ${showUnit(p.goal_start_kg)} when you set this goal. Clear the box and save to remove it.`) : null, h('label', { for: 'born' }, 'Birth year'), born, h('label', { for: 'sex' }, 'Sex'), sex,
     h('label', { for: 'persona' }, 'Preferred health companion'), persona, h('p', { class: 'dim' }, 'A comfort choice only: both companions read the same records and follow the same rules. Pick the companion in the chat’s agent list; this remembers which you prefer.'),
     h('p', { class: 'dim' }, 'Records are always stored in kg and cm; units only change how they are shown and typed.'),
     h('button', { class: 'act', onclick: save }, 'Save'), msg),

@@ -16,7 +16,7 @@ const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const DAYMS = 86400000, PREVIEW_MS = 15 * 60000, MAX_BODY = 3 * 1024 * 1024;
 
 export const manifestFor = id => ({
-  id, name: 'Verdant', version: '1.1.0-Apple', codename: 'Apple', contract: 'module-api/1',
+  id, name: 'Verdant', version: '1.2.0-Apple', codename: 'Apple', contract: 'module-api/1',
   switchWords: ['talk about my health', 'review my health data', 'my health data', 'my health', 'health records', 'open my health'],
   description: 'Health and wellness records: weight, body composition, body measurements, sleep, heart rate and activity. Wellness support, not medicine.',
   scopes: [{ name: 'health:read', description: 'Read your health records and summary' }, { name: 'health:write', description: 'Add health records for you' }],
@@ -37,10 +37,10 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
   const verify = makeVerifier({ id, key }), manifest = manifestFor(id);
   const previews = new Map();   // token -> { sub, items, source, exp }
   const sweep = () => { for (const [t, p] of previews) if (p.exp < now()) previews.delete(t); };
-  const files = { '/app.js': ['application/javascript; charset=utf-8', 'app.js'], '/app.css': ['text/css; charset=utf-8', 'app.css'] };
+  const files = { '/app.js': ['application/javascript; charset=utf-8', 'app.js'], '/app.css': ['text/css; charset=utf-8', 'app.css'], '/body.js': ['application/javascript; charset=utf-8', 'body.js'], '/vendor/three.module.min.js': ['application/javascript; charset=utf-8', 'vendor/three.module.min.js'], '/vendor/three.LICENSE.txt': ['text/plain; charset=utf-8', 'vendor/three.LICENSE.txt'] };
   const readFile = name => readFileSync(join(PUBLIC, name), 'utf8');
 
-  const shape = p => ({ units: p.units || 'kg', system: p.units === 'lb' ? 'imperial' : 'metric', height_cm: p.height_cm ?? null, birth_year: p.birth_year ?? null, sex: p.sex ?? null, persona: p.persona ?? null, cloud_analysis: p.cloud_analysis === true, notice_at: p.notice_at ?? null });
+  const shape = p => ({ units: p.units || 'kg', system: p.units === 'lb' ? 'imperial' : 'metric', height_cm: p.height_cm ?? null, birth_year: p.birth_year ?? null, sex: p.sex ?? null, goal_kg: p.goal_kg ?? null, goal_start_kg: p.goal_start_kg ?? null, persona: p.persona ?? null, cloud_analysis: p.cloud_analysis === true, notice_at: p.notice_at ?? null });
   const view = (sub, kind, days, limit) => store.list(sub, { kind, since: days ? new Date(now() - days * DAYMS).toISOString() : undefined, limit });
 
   return http.createServer(async (req, res) => {
@@ -115,10 +115,12 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
           const err = pick('units', v => ['kg', 'lb'].includes(v), 'units must be kg or lb.')
             || pick('height_cm', v => Number(v) >= 100 && Number(v) <= 250, 'Height should be between 100 and 250 cm.', v => Math.round(Number(v) * 10) / 10)
             || pick('birth_year', v => Number.isInteger(v) && v >= 1900 && v <= new Date(now()).getUTCFullYear(), 'Birth year doesn’t look right.')
+            || pick('goal_kg', v => Number(v) >= 30 && Number(v) <= 300, 'Goal weight should be between 30 and 300 kg.', v => Math.round(Number(v) * 10) / 10)
             || pick('sex', v => ['female', 'male', 'other'].includes(v), 'sex must be female, male or other.')
             || pick('persona', v => ['female', 'male'].includes(v), 'persona must be female or male.')
             || pick('cloud_analysis', v => typeof v === 'boolean', 'cloud_analysis must be true or false.')
             || pick('notice', v => v === true, 'notice can only be accepted.', () => new Date(now()).toISOString());
+          if (body.goal_kg !== undefined) { if (next.goal_kg == null) delete next.goal_start_kg; else if (next.goal_kg !== profile.goal_kg) { const last = view(sub, 'weight', 3650, 1)[0]?.values.kg; if (typeof last === 'number') next.goal_start_kg = last; else delete next.goal_start_kg; } }   // the starting point is the weight on the day the goal was set
           if (next.notice !== undefined) { next.notice_at = next.notice; delete next.notice; }
           if (err) return bad(err);
           store.setProfile(sub, next); return send(res, 200, { ok: true, profile: shape(next) });

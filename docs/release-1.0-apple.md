@@ -58,7 +58,7 @@ Names go with major releases only: all of 1.x is Apple, and the next major (2.0)
 ### Verdant 1.1 — connections and the body
 - Google Health API sync (needs a Google Cloud project and OAuth client; a gating item, see §6).
 - Health Connect ingest from the KORA Android app.
-- The 3D body dashboard: a rotatable human model with regions mapped to metrics (weight/composition, heart rate, sleep, activity) and a tap-through to the data behind each region.
+- **Done (1.2.0):** the 3D body dashboard: a rotatable human model with regions mapped to metrics (weight/composition, heart rate, sleep, activity) and a tap-through to the data behind each region.
 - **Done (1.1.0):** a fuller profile page: height, weight, waist, hip, neck and other body measurements, (a goal weight moved to 1.2). (Apple 1.0 stores height, birth year, sex and kg or lb; 1.1 adds the page and the measurements.)
 - **Done (1.1.0):** a units choice for the whole module: Metric (kg, cm) or Imperial (lb, feet and inches). Data is always stored in metric; only entry and display change, including CSV import and the charts.
 
@@ -77,4 +77,4 @@ Names go with major releases only: all of 1.x is Apple, and the next major (2.0)
 - Reminders through KORA push and calls; morning and evening briefings through the briefing hook.
 
 
-- **Moved to 1.2:** goal weight.
+- **Done (1.2.0):** goal weight on the Profile page (progress runs from the weight on the day the goal was set), and colour-coded bars for weight, BMI, waist, waist-to-height, waist-to-hip and body fat (always shown with words as well as colour). The 3D figure is generated in code from simple shapes with three.js included in the module (MIT licence in `public/vendor/`), so there is no model file to license.

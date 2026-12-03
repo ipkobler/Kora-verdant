@@ -143,7 +143,7 @@ test('profile: validated fields, cleared with null, and only the summary’s per
   assert.equal((await put({ birth_year: 1850 })).status, 400); assert.equal((await put({ birth_year: 1985.5 })).status, 400);
   assert.equal((await put({ sex: 'robot' })).status, 400); assert.equal((await put({ persona: 'both' })).status, 400); assert.equal((await put({ cloud_analysis: 'yes' })).status, 400);
   const ok = (await put({ birth_year: 1985, sex: 'male', persona: 'female', height_cm: 180, cloud_analysis: true })).json.profile;
-  assert.deepEqual(ok, { units: 'kg', system: 'metric', height_cm: 180, birth_year: 1985, sex: 'male', persona: 'female', cloud_analysis: true, notice_at: new Date(NOW).toISOString() });
+  assert.deepEqual(ok, { units: 'kg', system: 'metric', height_cm: 180, birth_year: 1985, sex: 'male', goal_kg: null, goal_start_kg: null, persona: 'female', cloud_analysis: true, notice_at: new Date(NOW).toISOString() });
   const sum = (await a.call('/tools/get_summary', { as: token({ now: NOW, agent: 'h', scopes: ['health:read'] }), method: 'POST', body: { args: {} } })).json;
   assert.deepEqual(sum.person, { units: 'kg', height_cm: 180, age: 41, sex: 'male' }, 'no persona or cloud setting in what the agent reads');
   assert.equal((await put({ sex: null, birth_year: null })).json.profile.sex, null);
@@ -186,4 +186,26 @@ test('1.1: records from the phone preview first, are validated, and rank like a 
   await post('/api/records', { kind: 'weight', ts: iso, values: { kg: 91 } });   // a typed entry outranks the phone
   const again = await post('/api/import/device', { records: [{ kind: 'weight', ts: iso, values: { kg: 90.2 } }] });
   assert.equal(again.json.totals.new + again.json.totals.replaces, 0);
+});
+
+test('1.2: goal weight is validated, starts from the weight on the day it is set, and shows in the summary', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const as = token({ now: NOW }), put = body => a.call('/api/profile', { as, method: 'PUT', body }), post = body => a.call('/api/records', { as, method: 'POST', body });
+  assert.equal((await put({ goal_kg: 10 })).status, 400); assert.equal((await put({ goal_kg: 400 })).status, 400); assert.equal((await put({ goal_kg: 'x' })).status, 400);
+  assert.equal((await post({ kind: 'weight', ts: new Date(NOW - 86400000).toISOString(), values: { kg: 100 } })).status, 201);
+  const set = (await put({ goal_kg: 90, height_cm: 180 })).json.profile;
+  assert.equal(set.goal_kg, 90); assert.equal(set.goal_start_kg, 100, 'starting point is the latest weight when the goal was set');
+  assert.equal((await post({ kind: 'weight', ts: new Date(NOW - 1000).toISOString(), values: { kg: 95 } })).status, 201);
+  assert.equal((await put({ goal_kg: 90 })).json.profile.goal_start_kg, 100, 'saving the same goal again keeps the start');
+  const sum = (await a.call('/tools/get_summary', { as: token({ now: NOW, agent: 'h', scopes: ['health:read'] }), method: 'POST', body: { args: {} } })).json;
+  assert.deepEqual({ ...sum.estimates.goal, note: undefined }, { goal_kg: 90, start_kg: 100, remaining_kg: -5, direction: 'lose', percent: 50, note: undefined });
+  assert.equal((await put({ goal_kg: null })).json.profile.goal_start_kg, null, 'clearing the goal clears its start');
+});
+
+test('1.2: waist-to-hip is estimated when both are measured', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const as = token({ now: NOW });
+  await a.call('/api/records', { as, method: 'POST', body: { kind: 'measure', ts: new Date(NOW - 1000).toISOString(), values: { waist_cm: 90, hip_cm: 100 } } });
+  const o = (await a.call('/api/overview', { as })).json;
+  assert.equal(o.summary.estimates.waist_to_hip.value, 0.9);
 });
