@@ -136,43 +136,67 @@ async function overview() {
 }
 
 
-// ---- body: a generated 3D figure whose regions are coloured by your numbers. Illustrative, not your real shape. ----
+// ---- body: a front-view picture (woman or man) with a coloured band and a label for each region ----
+// Band positions are measured on the pictures themselves: y, left and right edge in the cropped 504 x 530 image, and which side the label sits on.
+const FIG = {
+  male: { head: [36, 230, 274, 'R'], chest: [138, 202, 302, 'R'], torso: [174, 208, 295, 'L'], waist: [200, 212, 291, 'R'], hips: [254, 203, 300, 'L'], arms: [183, 172, 198, 'L'], legs: [313, 268, 304, 'R'] },
+  female: { head: [36, 229, 275, 'R'], chest: [143, 206, 298, 'R'], torso: [173, 212, 291, 'L'], waist: [200, 217, 287, 'R'], hips: [263, 199, 304, 'L'], arms: [183, 179, 202, 'L'], legs: [313, 267, 305, 'R'] },
+};
 async function bodyTab() {
   const o = await api('/api/overview'); state.profile = o.profile;
   const f = figures(o), sex = f.p.sex, css = getComputedStyle(document.documentElement), col = k => css.getPropertyValue('--z-' + k).trim() || '#6c7a88';
   const none = { key: 'none', words: 'No data yet' };
-  const R = (id, label, value, band, hint, focus, add) => ({ id, label, value, band: band || none, hint, focus, add });
+  const R = (id, label, value, band, hint, focus, short) => ({ id, label, short: short || label, value, band: band || none, hint, focus });
   const wd = sexBands(BANDS.waist, sex), rd = sexBands(BANDS.whr, sex), fd = sexBands(BANDS.fat, sex);
   const regions = [
-    R('head', 'Sleep', f.sleep != null ? `${f.sleep.toFixed(1)} h a night (7-day average)` : '—', f.sleep != null ? bandOf(BANDS.sleep, f.sleep) : null, 'Most adults do best on about 7 to 9 hours.', ['sleep', 'minutes'], 'sleep'),
-    R('chest', 'Heart', f.rhr != null ? `${Math.round(f.rhr)} bpm resting` : '—', f.rhr != null ? bandOf(BANDS.rhr, f.rhr) : null, 'Resting heart rate. A lower number is common in people who are fit.', ['heart', 'bpm'], 'heart'),
-    R('arms', 'Body fat', f.fat != null ? `${f.fat}%` : '—', f.fat != null && fd ? bandOf(fd, f.fat) : (f.fat != null ? { key: 'none', words: 'Set your sex on the Profile page for a range' } : null), 'Body fat from your scale. Ranges depend on sex and age.', ['body', 'fat_pct'], 'body'),
-    R('torso', 'Weight', f.kg != null ? showUnit(f.kg) + (f.bmi != null ? ` · BMI ${f.bmi}` : '') : '—', f.bmi != null ? bandOf(BANDS.bmi, f.bmi) : null, f.p.goal_kg ? `Your goal is ${showUnit(f.p.goal_kg)}.` : 'BMI is a rough screening number. Set a goal on the Profile page.', ['weight', 'kg'], 'weight'),
-    R('waist', 'Waist', f.waist != null ? `${showLen(f.waist)}${f.whtr != null ? ` · ${f.whtr} of your height` : ''}` : '—', f.whtr != null ? bandOf(BANDS.whtr, f.whtr) : (f.waist != null && wd ? bandOf(wd, f.waist) : null), 'Waist compared with height. Under half your height is the usual aim.', ['measure', 'waist_cm'], 'measure'),
-    R('hips', 'Waist-to-hip', f.whr != null ? String(f.whr) : '—', f.whr != null && rd ? bandOf(rd, f.whr) : (f.whr != null ? { key: 'none', words: 'Set your sex on the Profile page for a range' } : null), 'Needs both a waist and a hip measurement.', ['measure', 'waist_cm'], 'measure'),
-    R('legs', 'Activity', f.steps != null ? `${Math.round(f.steps).toLocaleString()} steps a day` : '—', f.steps != null ? bandOf(BANDS.steps, f.steps) : null, 'Daily steps, 7-day average.', ['activity', 'steps'], 'activity'),
+    R('head', 'Sleep', f.sleep != null ? `${f.sleep.toFixed(1)} h a night (7-day average)` : '—', f.sleep != null ? bandOf(BANDS.sleep, f.sleep) : null, 'Most adults do best on about 7 to 9 hours.', ['sleep', 'minutes']),
+    R('chest', 'Heart', f.rhr != null ? `${Math.round(f.rhr)} bpm resting` : '—', f.rhr != null ? bandOf(BANDS.rhr, f.rhr) : null, 'Resting heart rate. A lower number is common in people who are fit.', ['heart', 'bpm']),
+    R('arms', 'Body fat', f.fat != null ? `${f.fat}%` : '—', f.fat != null && fd ? bandOf(fd, f.fat) : (f.fat != null ? { key: 'none', words: 'Set your sex on the Profile page for a range' } : null), 'Body fat from your scale. Ranges depend on sex and age.', ['body', 'fat_pct']),
+    R('torso', 'Weight', f.kg != null ? showUnit(f.kg) + (f.bmi != null ? ` · BMI ${f.bmi}` : '') : '—', f.bmi != null ? bandOf(BANDS.bmi, f.bmi) : null, f.p.goal_kg ? `Your goal is ${showUnit(f.p.goal_kg)}.` : 'BMI is a rough screening number. Set a goal on the Profile page.', ['weight', 'kg']),
+    R('waist', 'Waist', f.waist != null ? `${showLen(f.waist)}${f.whtr != null ? ` · ${f.whtr} of your height` : ''}` : '—', f.whtr != null ? bandOf(BANDS.whtr, f.whtr) : (f.waist != null && wd ? bandOf(wd, f.waist) : null), 'Waist compared with height. Under half your height is the usual aim.', ['measure', 'waist_cm']),
+    R('hips', 'Waist-to-hip', f.whr != null ? String(f.whr) : '—', f.whr != null && rd ? bandOf(rd, f.whr) : (f.whr != null ? { key: 'none', words: 'Set your sex on the Profile page for a range' } : null), 'Needs both a waist and a hip measurement.', ['measure', 'waist_cm'], 'Hips'),
+    R('legs', 'Activity', f.steps != null ? `${Math.round(f.steps).toLocaleString()} steps a day` : '—', f.steps != null ? bandOf(BANDS.steps, f.steps) : null, 'Daily steps, 7-day average.', ['activity', 'steps']),
   ];
   const by = Object.fromEntries(regions.map(r => [r.id, r]));
+  let who = sex === 'male' ? 'male' : 'female', current = 'torso';
   const panel = h('div', { class: 'rpanel', 'aria-live': 'polite' }), stage = h('div', { class: 'bodystage' }), list = h('div', { class: 'rlist' });
-  let current = null, three = null;
+  const pick = h('div', { class: 'row', role: 'group', 'aria-label': 'Figure' }, ['female', 'male'].map(w => h('button', { class: 'ghost', 'aria-pressed': String(w === who), onclick: () => { who = w; for (const b of pick.children) b.setAttribute('aria-pressed', String(b.dataset.w === who)); draw(); } }, w === 'female' ? 'Woman' : 'Man')));
+  for (const b of pick.children) b.dataset.w = b.textContent === 'Woman' ? 'female' : 'male';
+  const NS = 'http://www.w3.org/2000/svg', IW = 504, IH = 530;
+  const pills = {}, lines = {}, bandEls = {}; let svg, img;
+  const layout = () => {
+    const w = stage.clientWidth || 300, k = w / IW, hgt = stage.clientHeight || IH * k, PW = Math.max(74, Math.round(w * 0.235)), PH = 34, side = { L: [], R: [] };
+    for (const r of regions) { const [y, x1, x2, sd] = FIG[who][r.id]; side[sd].push({ id: r.id, ay: y * k, ax: (sd === 'L' ? x1 : x2) * k }); }
+    for (const sd of ['L', 'R']) { const arr = side[sd].sort((a, b) => a.ay - b.ay); let last = -1e9; for (const it of arr) { it.ty = Math.max(it.ay, last + PH + 4); last = it.ty; } const over = last + PH / 2 - hgt; if (over > 0) for (const it of arr) it.ty -= over;
+      for (const it of arr) { const x = sd === 'L' ? 3 : w - PW - 3, top = Math.max(2, it.ty - PH / 2), p = pills[it.id]; p.style.left = x + 'px'; p.style.top = top + 'px'; p.style.width = PW + 'px';
+        const ln = lines[it.id]; ln.setAttribute('x1', (it.ax / k).toFixed(1)); ln.setAttribute('y1', (it.ay / k).toFixed(1)); ln.setAttribute('x2', ((sd === 'L' ? x + PW : x) / k).toFixed(1)); ln.setAttribute('y2', ((top + PH / 2) / k).toFixed(1)); } }
+  };
+  const paint = () => { for (const r of regions) { const on = r.id === current; bandEls[r.id].setAttribute('stroke-width', on ? '7' : '3.6'); pills[r.id]?.classList.toggle('on', on); lines[r.id].setAttribute('opacity', on ? '1' : '0.65'); } };
+  const draw = () => {
+    img = h('img', { src: `${P}/img/${who}.jpg`, alt: who === 'male' ? 'Front view of a male figure' : 'Front view of a female figure', draggable: 'false' });
+    svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 ${IW} ${IH}`); svg.setAttribute('class', 'lead'); svg.setAttribute('aria-hidden', 'true');
+    const mkEl = (t, a) => { const e = document.createElementNS(NS, t); for (const [k2, v] of Object.entries(a)) e.setAttribute(k2, v); return e; };
+    for (const r of regions) { const [y, x1, x2] = FIG[who][r.id], c = col(r.band.key);
+      const ln = mkEl('line', { stroke: c, 'stroke-width': 1.6, 'stroke-linecap': 'round' }); lines[r.id] = ln; svg.append(ln);
+      const bd = mkEl('path', { d: `M${x1},${y}Q${(x1 + x2) / 2},${y + 6} ${x2},${y}`, fill: 'none', stroke: c, 'stroke-linecap': 'round', class: 'band' }); bandEls[r.id] = bd; svg.append(bd); }
+    stage.replaceChildren(img, svg);
+    for (const r of regions) { const pl = h('button', { type: 'button', class: 'pill', onclick: () => select(r.id) }, h('strong', { style: `color:${col(r.band.key)}` }, r.short), h('span', {}, r.band.words)); pills[r.id] = pl; stage.append(pl); }
+    layout(); paint();
+    stage.onclick = e => { if (e.target !== img) return; const bb = img.getBoundingClientRect(), k = IW / bb.width, x = (e.clientX - bb.left) * k, y = (e.clientY - bb.top) * k; let best = null, bd = 1e9;   // tap near a band to pick it
+      for (const r of regions) { const [by0, x1, x2] = FIG[who][r.id], dy = Math.abs(y - by0), inX = x >= x1 - 20 && x <= x2 + 20; if (inX && dy < bd) { bd = dy; best = r.id; } } if (best && bd < 40) select(best); };
+  };
   const select = id => {
     current = id; const r = by[id];
     panel.replaceChildren(h('div', { class: 'dim' }, r.label), h('div', { class: 'big' }, r.value), h('div', {}, h('span', { class: 'zpill zt-' + r.band.key }, r.band.words)), h('p', { class: 'dim' }, r.hint),
       h('div', {}, r.value === '—' ? h('button', { class: 'act', onclick: () => go('add') }, 'Add a record') : h('button', { class: 'act', onclick: () => { state.focus = r.focus; go('overview'); } }, 'See the trend'), h('button', { class: 'ghost', style: 'margin-left:6px', onclick: () => go('add') }, 'Add a record')));
     for (const b of list.children) b.setAttribute('aria-pressed', String(b.dataset.id === id));
-    three?.select(id);
+    if (svg) paint();
   };
   for (const r of regions) list.append(h('button', { class: 'ghost rbtn', 'data-id': r.id, 'aria-pressed': 'false', onclick: () => select(r.id) }, h('i', { class: 'dot z-' + r.band.key }), `${r.label}: `, h('span', { class: 'dim' }, r.band.words)));
-  view.replaceChildren(h('section', {}, h('h2', {}, 'Your body'), h('p', { class: 'dim' }, 'Drag to turn the figure. Tap a part to see the numbers behind its colour. The figure is a generated illustration, not your real shape.'), stage, list, panel,
+  view.replaceChildren(h('section', {}, h('h2', {}, 'Your body'), h('p', { class: 'dim' }, 'Tap a label or a band to see the numbers behind its colour. The figure is a picture, not your real shape.'), pick, stage, list, panel,
     h('p', { class: 'dim' }, 'Colours are rough screening ranges for adults and are always shown in words too. They are not a diagnosis.')));
-  select('torso');
-  try {
-    const m = await import(P + '/body.js');
-    three = await m.mount(stage, Object.fromEntries(regions.map(r => [r.id, { color: col(r.band.key), label: r.label, words: r.band.words }])), { onPick: id => select(id), build: f.bmi != null ? f.bmi : 22, theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark' });
-    if (state.tab !== 'body') { three.destroy(); three = null; return; }
-    three.select(current);
-  } catch (e) { stage.replaceChildren(h('p', { class: 'dim' }, 'The 3D view isn’t available on this device, but the list below shows everything.')); }
-  cleanup = () => { three?.destroy(); three = null; };
+  draw(); select('torso');
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => layout()) : null; ro?.observe(stage); cleanup = () => ro?.disconnect();
 }
 
 // ---- add by hand ----

@@ -37,7 +37,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
   const verify = makeVerifier({ id, key }), manifest = manifestFor(id);
   const previews = new Map();   // token -> { sub, items, source, exp }
   const sweep = () => { for (const [t, p] of previews) if (p.exp < now()) previews.delete(t); };
-  const files = { '/app.js': ['application/javascript; charset=utf-8', 'app.js'], '/app.css': ['text/css; charset=utf-8', 'app.css'], '/body.js': ['application/javascript; charset=utf-8', 'body.js'], '/vendor/three.module.min.js': ['application/javascript; charset=utf-8', 'vendor/three.module.min.js'], '/vendor/three.LICENSE.txt': ['text/plain; charset=utf-8', 'vendor/three.LICENSE.txt'] };
+  const files = { '/app.js': ['application/javascript; charset=utf-8', 'app.js'], '/app.css': ['text/css; charset=utf-8', 'app.css'], '/img/male.jpg': ['image/jpeg', 'img/male.jpg'], '/img/female.jpg': ['image/jpeg', 'img/female.jpg'] };
   const readFile = name => readFileSync(join(PUBLIC, name), 'utf8');
 
   const shape = p => ({ units: p.units || 'kg', system: p.units === 'lb' ? 'imperial' : 'metric', height_cm: p.height_cm ?? null, birth_year: p.birth_year ?? null, sex: p.sex ?? null, goal_kg: p.goal_kg ?? null, goal_start_kg: p.goal_start_kg ?? null, persona: p.persona ?? null, cloud_analysis: p.cloud_analysis === true, notice_at: p.notice_at ?? null });
@@ -58,7 +58,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         return res.end(html);
       }
-      if (req.method === 'GET' && files[path]) { res.writeHead(200, { 'content-type': files[path][0], 'content-security-policy': CSP, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); return res.end(readFile(files[path][1])); }
+      if (req.method === 'GET' && files[path]) { res.writeHead(200, { 'content-type': files[path][0], 'content-security-policy': CSP, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); return res.end(files[path][0].startsWith('image/') ? readFileSync(join(PUBLIC, files[path][1])) : readFile(files[path][1])); }
 
       // ---- tools: an agent acts for the person in the token, with only the scopes they agreed to ----
       const tool = /^\/tools\/([a-z][a-z0-9_]*)$/.exec(path)?.[1];

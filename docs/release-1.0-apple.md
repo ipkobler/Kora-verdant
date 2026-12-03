@@ -77,4 +77,4 @@ Names go with major releases only: all of 1.x is Apple, and the next major (2.0)
 - Reminders through KORA push and calls; morning and evening briefings through the briefing hook.
 
 
-- **Done (1.2.0):** goal weight on the Profile page (progress runs from the weight on the day the goal was set), and colour-coded bars for weight, BMI, waist, waist-to-height, waist-to-hip and body fat (always shown with words as well as colour). The 3D figure is generated in code from simple shapes with three.js included in the module (MIT licence in `public/vendor/`), so there is no model file to license.
+- **Done (1.2.0):** goal weight on the Profile page (progress runs from the weight on the day the goal was set), and colour-coded bars for weight, BMI, waist, waist-to-height, waist-to-hip and body fat (always shown with words as well as colour). The body pictures are `public/img/male.jpg` and `female.jpg`, made by Ian with an AI image tool.
