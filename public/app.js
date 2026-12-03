@@ -168,7 +168,7 @@ async function bodyTab() {
   select('torso');
   try {
     const m = await import(P + '/body.js');
-    three = await m.mount(stage, Object.fromEntries(regions.map(r => [r.id, col(r.band.key)])), { onPick: id => select(id), build: f.bmi != null ? f.bmi : 22 });
+    three = await m.mount(stage, Object.fromEntries(regions.map(r => [r.id, { color: col(r.band.key), label: r.label, words: r.band.words }])), { onPick: id => select(id), build: f.bmi != null ? f.bmi : 22, theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark' });
     if (state.tab !== 'body') { three.destroy(); three = null; return; }
     three.select(current);
   } catch (e) { stage.replaceChildren(h('p', { class: 'dim' }, 'The 3D view isn’t available on this device, but the list below shows everything.')); }
