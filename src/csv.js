@@ -27,6 +27,8 @@ const DATE = ['date', 'datetime', 'time', 'timestamp', 'measuredat', 'measuremen
 const FIELD = [
   [/^weight/, 'weight', 'kg'], [/^bodyfat|^fat(rate|percent|pct)?(%)?$/, 'body', 'fat_pct'], [/^(body)?water/, 'body', 'water_pct'],
   [/^(skeletal)?muscle(mass)?(?!.*%)/, 'body', 'muscle_kg'], [/^bone(mass)?(?!.*%)/, 'body', 'bone_kg'], [/^protein/, 'body', 'protein_pct'],
+  [/^(total)?cholesterol/, 'lab', 'total_chol'], [/^ldl/, 'lab', 'ldl'], [/^hdl/, 'lab', 'hdl'], [/^trig/, 'lab', 'triglycerides'], [/^(hb)?a1c|^hemoglobina1c|^glycat/, 'lab', 'a1c'],
+  [/^(fasting)?(blood)?glucose/, 'lab', 'glucose'], [/^(25(oh)?)?vitamind|^25ohd/, 'lab', 'vit_d'], [/^tsh|^thyroidstim/, 'lab', 'tsh'], [/^egfr/, 'lab', 'egfr'], [/^(hs)?crp|^creactive/, 'lab', 'crp'],
   [/^visceral/, 'body', 'visceral'], [/^bmr|^basalmetabolic/, 'body', 'bmr_kcal'], [/^bodyage|^metabolicage/, 'body', 'body_age'],
 ];
 
@@ -44,6 +46,16 @@ function dateParts(str, order) {
   if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null;
   return { y, mo, d, h, mi, timed: hh !== undefined };
 }
+// Labs outside the US print mmol/L (or nmol/L, mmol/mol); Verdant keeps the US units, so convert when the header says so.
+const labUnits = (field, header, n) => {
+  const h = String(header).toLowerCase(), mm = /mmol\/l|mmol\s*l/.test(h);
+  if (/^(total_chol|ldl|hdl)$/.test(field) && mm) return n * 38.67;
+  if (field === 'triglycerides' && mm) return n * 88.57;
+  if (field === 'glucose' && mm) return n * 18.016;
+  if (field === 'a1c' && /mmol\/mol|ifcc/.test(h)) return n / 10.929 + 2.15;
+  if (field === 'vit_d' && /nmol/.test(h)) return n / 2.496;
+  return n;
+};
 const numOf = s => { let t = String(s).trim().replace(/[^\d.,-]/g, ''); if (!t) return NaN; if (t.includes(',') && !t.includes('.')) t = t.replace(',', '.'); else t = t.replace(/,/g, ''); return Number(t); };
 
 /**
@@ -86,6 +98,7 @@ export function mapCsv(text, opts = {}) {
       let n = numOf(raw); if (!Number.isFinite(n)) { problems.push({ line, reason: `“${head[i]}” isn’t a number.` }); continue; }
       const [kind, field] = key.split('.');
       if (/^(kg|muscle_kg|bone_kg)$/.test(field)) { const lb = /lb|pound/i.test(head[i]) || (!/kg/i.test(head[i]) && unit === 'lb'); if (lb) n /= LB_PER_KG; }
+      if (kind === 'lab') n = labUnits(field, head[i], n);
       (byKind[kind] ||= {})[field] = n;
     }
     let any = false;

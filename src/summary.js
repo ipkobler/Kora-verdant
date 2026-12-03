@@ -3,7 +3,7 @@
 import { LB_PER_KG } from './metrics.js';
 export const DISCLAIMER = 'Wellness support, not medicine. Nothing here is a diagnosis. Estimates are labelled as estimates.';
 
-const MAIN = { weight: ['kg'], body: ['fat_pct', 'water_pct', 'muscle_kg'], measure: ['waist_cm', 'hip_cm'], sleep: ['minutes'], heart: ['bpm'], activity: ['steps', 'active_minutes'] };
+const MAIN = { weight: ['kg'], body: ['fat_pct', 'water_pct', 'muscle_kg'], measure: ['waist_cm', 'hip_cm'], sleep: ['minutes'], heart: ['bpm'], activity: ['steps', 'active_minutes'], lab: ['total_chol', 'ldl', 'hdl', 'triglycerides', 'a1c', 'glucose', 'vit_d', 'tsh', 'egfr', 'crp'] };
 const avg = a => (a.length ? Math.round((a.reduce((s, x) => s + x, 0) / a.length) * 100) / 100 : null);
 const DAYMS = 86400000;
 

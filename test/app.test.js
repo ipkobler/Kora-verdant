@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boot, token } from './helpers.js';
+import { mapCsv } from '../src/csv.js';
 
 const NOW = Date.parse('2026-12-02T12:00:00Z');
 const W = (kg, day) => ({ kind: 'weight', ts: `${day}T07:00:00Z`, day, values: { kg } });
@@ -208,4 +209,25 @@ test('1.2: waist-to-hip is estimated when both are measured', async t => {
   await a.call('/api/records', { as, method: 'POST', body: { kind: 'measure', ts: new Date(NOW - 1000).toISOString(), values: { waist_cm: 90, hip_cm: 100 } } });
   const o = (await a.call('/api/overview', { as })).json;
   assert.equal(o.summary.estimates.waist_to_hip.value, 0.9);
+});
+
+test('1.2: lab results are validated, kept in US units, one set per day, and summarised', async t => {
+  const a = await boot({ now: () => NOW }); t.after(a.close);
+  const as = token({ now: NOW });
+  const post = body => a.call('/api/records', { as, method: 'POST', body });
+  assert.equal((await post({ kind: 'lab', day: '2026-11-20', values: { ldl: 112, hdl: 55, a1c: 5.4, glucose: 92 } })).status, 201);
+  assert.equal((await post({ kind: 'lab', day: '2026-11-20', values: { ldl: 100 } })).status, 409, 'the same day is not saved twice');
+  assert.equal((await post({ kind: 'lab', day: '2026-12-01', values: { a1c: 25 } })).status, 400, 'out of range is refused');
+  assert.equal((await post({ kind: 'lab', day: '2026-12-01', values: { weight: 80 } })).status, 400, 'not a lab field');
+  assert.equal((await post({ kind: 'lab', day: '2026-12-01', values: { ldl: 95, a1c: 5.3 } })).status, 201);
+  const s = (await a.call('/api/overview', { as })).json.summary.kinds.lab;
+  assert.equal(s.metrics.ldl.latest, 95); assert.equal(s.metrics.a1c.latest, 5.3); assert.equal(s.metrics.hdl.latest, 55, 'each test keeps its own latest');
+});
+
+test('1.2: lab columns are recognised in a file, and mmol/L is converted to mg/dL', async () => {
+  const m = mapCsv('Date,LDL Cholesterol (mmol/L),HDL (mg/dL),Triglycerides,HbA1c,Fasting Glucose (mmol/L),Vitamin D (nmol/L),TSH\n2026-11-20,3.0,55,140,5.6,5.0,75,2.1\n', { now: NOW });
+  assert.equal(m.problems.length, 0); assert.equal(m.items.length, 1);
+  const v = m.items[0].values; assert.equal(m.items[0].kind, 'lab');
+  assert.equal(v.ldl, 116); assert.equal(v.hdl, 55); assert.equal(v.triglycerides, 140); assert.equal(v.a1c, 5.6);
+  assert.equal(v.glucose, 90); assert.equal(v.vit_d, 30); assert.equal(v.tsh, 2.1);
 });

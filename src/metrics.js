@@ -1,5 +1,6 @@
 // The one write path's rules: what each kind of record may hold, and how a raw entry becomes a clean one.
-// Weights are kept in kilograms; screens convert to the person's units.
+// Weights are kept in kilograms; screens convert to the person's units. Lab values are kept in the units US labs print:
+// cholesterol, LDL, HDL, triglycerides and glucose in mg/dL; A1C in %; vitamin D in ng/mL; TSH in mIU/L; eGFR in mL/min; hs-CRP in mg/L.
 export const LB_PER_KG = 2.2046226218;
 export const CM_PER_IN = 2.54;
 const FUTURE_MS = 36 * 3600 * 1000, FLOOR = Date.UTC(2000, 0, 1);
@@ -10,6 +11,7 @@ export const KINDS = {
   measure:  { label: 'Body measurements', daily: false, fields: { waist_cm: [30, 250, 1], hip_cm: [40, 250, 1], chest_cm: [40, 250, 1], neck_cm: [15, 80, 1], thigh_cm: [20, 150, 1], bicep_cm: [10, 80, 1] } },
   sleep:    { label: 'Sleep', daily: true, fields: { minutes: [0, 1440, 0], deep_minutes: [0, 1440, 0], rem_minutes: [0, 1440, 0] }, required: ['minutes'] },
   heart:    { label: 'Heart rate', daily: false, fields: { bpm: [25, 250, 0] }, required: ['bpm'], contexts: ['resting', 'active', 'other'] },
+  lab:      { label: 'Lab results', daily: true, fields: { total_chol: [50, 600, 0], ldl: [10, 500, 0], hdl: [10, 200, 0], triglycerides: [20, 3000, 0], a1c: [3, 18, 1], glucose: [30, 800, 0], vit_d: [1, 200, 0], tsh: [0.01, 100, 2], egfr: [3, 200, 0], crp: [0.1, 300, 1] } },
   activity: { label: 'Activity', daily: true, fields: { steps: [0, 100000, 0], active_minutes: [0, 1440, 0], calories: [0, 20000, 0] } },
 };
 export const SOURCES = ['manual', 'csv', 'health_connect', 'agent'];

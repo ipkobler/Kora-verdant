@@ -5,16 +5,31 @@
 // Verdant's page. Everything is built with the DOM and textContent: nothing from a file, a record or the server is ever put in as HTML.
 const P = document.querySelector('meta[name=prefix]').content, view = document.getElementById('view'), tabs = document.getElementById('tabs');
 const LB = 2.2046226218, IN = 2.54;
-const KIND = { weight: 'Weight', measure: 'Body measurements', body: 'Body composition', sleep: 'Sleep', heart: 'Heart rate', activity: 'Activity' };
+const KIND = { weight: 'Weight', measure: 'Body measurements', body: 'Body composition', sleep: 'Sleep', heart: 'Heart rate', activity: 'Activity', lab: 'Lab results' };
+const DAILY = new Set(['sleep', 'activity', 'lab']);
 const FIELDS = {
   weight: [['kg', 'Weight', 'kg', 0.1]],
   measure: [['waist_cm', 'Waist', 'len', 0.1], ['hip_cm', 'Hips', 'len', 0.1], ['chest_cm', 'Chest', 'len', 0.1], ['neck_cm', 'Neck', 'len', 0.1], ['thigh_cm', 'Thigh', 'len', 0.1], ['bicep_cm', 'Upper arm', 'len', 0.1]],
   body: [['fat_pct', 'Body fat %', '%', 0.1], ['water_pct', 'Body water %', '%', 0.1], ['muscle_kg', 'Muscle mass (kg)', 'kg', 0.1], ['bone_kg', 'Bone mass (kg)', 'kg', 0.1], ['protein_pct', 'Protein %', '%', 0.1], ['visceral', 'Visceral fat level', '', 1], ['bmr_kcal', 'BMR (kcal)', '', 1], ['body_age', 'Body age', '', 1]],
   sleep: [['hours', 'Hours slept', 'h', 0.1], ['deep_hours', 'Deep sleep (hours)', 'h', 0.1], ['rem_hours', 'REM sleep (hours)', 'h', 0.1]],
   heart: [['bpm', 'Beats per minute', 'bpm', 1]],
+  lab: [['total_chol', 'Total cholesterol (mg/dL)', '', 1], ['ldl', 'LDL cholesterol (mg/dL)', '', 1], ['hdl', 'HDL cholesterol (mg/dL)', '', 1], ['triglycerides', 'Triglycerides (mg/dL)', '', 1], ['a1c', 'A1C (%)', '', 0.1], ['glucose', 'Fasting glucose (mg/dL)', '', 1], ['vit_d', 'Vitamin D (ng/mL)', '', 0.1], ['tsh', 'TSH (mIU/L)', '', 0.01], ['egfr', 'eGFR (mL/min)', '', 1], ['crp', 'hs-CRP (mg/L)', '', 0.1]],
   activity: [['steps', 'Steps', '', 1], ['active_minutes', 'Active minutes', 'min', 1], ['calories', 'Calories burned', 'kcal', 1]],
 };
-const SERIES = [['weight', 'kg', 'Weight'], ['measure', 'waist_cm', 'Waist'], ['body', 'fat_pct', 'Body fat %'], ['body', 'water_pct', 'Body water %'], ['body', 'muscle_kg', 'Muscle (kg)'], ['sleep', 'minutes', 'Sleep (hours)'], ['heart', 'bpm', 'Heart rate (bpm)'], ['activity', 'steps', 'Steps']];
+const LABS = [
+  ['total_chol', 'Total cholesterol', 'mg/dL', { min: 100, max: 300, b: [[200, 'ok', 'Desirable'], [240, 'warn', 'Borderline high'], [Infinity, 'high', 'High']] }],
+  ['ldl', 'LDL cholesterol', 'mg/dL', { min: 40, max: 220, b: [[100, 'ok', 'Optimal'], [130, 'ok', 'Near optimal'], [160, 'warn', 'Borderline high'], [190, 'high', 'High'], [Infinity, 'high', 'Very high']] }],
+  ['hdl', 'HDL cholesterol', 'mg/dL', { min: 20, max: 100, b: [[40, 'high', 'Low'], [50, 'warn', 'A little low'], [Infinity, 'ok', 'Good']] }],
+  ['triglycerides', 'Triglycerides', 'mg/dL', { min: 40, max: 600, b: [[150, 'ok', 'Normal'], [200, 'warn', 'Borderline high'], [500, 'high', 'High'], [Infinity, 'high', 'Very high']] }],
+  ['a1c', 'A1C', '%', { min: 4, max: 10, b: [[5.7, 'ok', 'Normal'], [6.5, 'warn', 'Prediabetes range'], [Infinity, 'high', 'Diabetes range']] }],
+  ['glucose', 'Fasting glucose', 'mg/dL', { min: 60, max: 200, b: [[70, 'low', 'Low'], [100, 'ok', 'Normal'], [126, 'warn', 'Prediabetes range'], [Infinity, 'high', 'Diabetes range']] }],
+  ['vit_d', 'Vitamin D', 'ng/mL', { min: 0, max: 80, b: [[12, 'high', 'Deficient'], [20, 'warn', 'Low'], [100, 'ok', 'Adequate'], [Infinity, 'high', 'Too high']] }],
+  ['tsh', 'TSH (thyroid)', 'mIU/L', { min: 0, max: 10, b: [[0.4, 'warn', 'Low'], [4.5, 'ok', 'Typical'], [10, 'warn', 'Raised'], [Infinity, 'high', 'High']] }],
+  ['egfr', 'eGFR (kidney)', 'mL/min', { min: 30, max: 120, b: [[60, 'high', 'Reduced'], [90, 'warn', 'Slightly lower'], [Infinity, 'ok', 'Normal']] }],
+  ['crp', 'hs-CRP (inflammation)', 'mg/L', { min: 0, max: 6, b: [[1, 'ok', 'Low'], [3, 'warn', 'Average'], [Infinity, 'high', 'Raised']] }],
+];
+const LABSERIES = LABS.map(([f, l, u]) => ['lab', f, `${l} (${u})`]);
+const SERIES = [['weight', 'kg', 'Weight'], ['measure', 'waist_cm', 'Waist'], ['body', 'fat_pct', 'Body fat %'], ['body', 'water_pct', 'Body water %'], ['body', 'muscle_kg', 'Muscle (kg)'], ['sleep', 'minutes', 'Sleep (hours)'], ['heart', 'bpm', 'Heart rate (bpm)'], ['activity', 'steps', 'Steps'], ...LABSERIES];
 let state = { tab: 'overview', profile: { units: 'kg' }, focus: null };
 
 const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v;   // set through the style object: the page's policy blocks style attributes
@@ -32,11 +47,11 @@ const describe = r => Object.entries(r.values).map(([k, v]) => k === 'kg' ? show
 const localInput = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 function renderTabs() {
-  tabs.replaceChildren(...[['overview', 'Overview'], ['body', 'Body'], ['add', 'Add'], ['import', 'Import'], ['records', 'Records'], ['profile', 'Profile'], ['privacy', 'You & privacy']].map(([id, label]) =>
+  tabs.replaceChildren(...[['overview', 'Overview'], ['body', 'Body'], ['labs', 'Labs'], ['add', 'Add'], ['import', 'Import'], ['records', 'Records'], ['profile', 'Profile'], ['privacy', 'You & privacy']].map(([id, label]) =>
     h('button', { role: 'tab', 'aria-selected': String(state.tab === id), onclick: () => go(id) }, label)));
 }
 let cleanup = null;
-async function go(tab) { if (cleanup) { cleanup(); cleanup = null; } state.tab = tab; renderTabs(); view.replaceChildren(h('p', { class: 'dim' }, 'Loading…')); try { await ({ overview, body: bodyTab, add, import: importTab, records, profile: profileTab, privacy })[tab](); } catch (e) { view.replaceChildren(note(e.message, true)); } }
+async function go(tab) { if (cleanup) { cleanup(); cleanup = null; } state.tab = tab; renderTabs(); view.replaceChildren(h('p', { class: 'dim' }, 'Loading…')); try { await ({ overview, body: bodyTab, labs: labsTab, add, import: importTab, records, profile: profileTab, privacy })[tab](); } catch (e) { view.replaceChildren(note(e.message, true)); } }
 
 
 // ---- zones: rough screening ranges, shown as colour AND words so colour alone never carries the meaning ----
@@ -115,6 +130,7 @@ async function overview() {
   if (!total) { view.replaceChildren(h('section', {}, h('h2', {}, o.name ? `Welcome, ${o.name}` : 'Welcome'), h('p', {}, 'Nothing recorded yet. Add a record by hand or import your scale’s CSV file, and your trends and summary will appear here.'), h('button', { class: 'act', onclick: () => go('add') }, 'Add a record'), h('button', { class: 'ghost', onclick: () => go('import') }, 'Import a file'))); return; }
   const cards = h('div', { class: 'grid' });
   for (const [kind, k] of Object.entries(o.summary.kinds)) {
+    if (kind === 'lab') continue;   // labs have their own page
     const main = Object.entries(k.metrics)[0]; if (!main) continue;
     const [f, m] = main; const val = f === 'kg' ? showUnit(m.latest) : f.endsWith('_cm') ? showLen(m.latest) : f === 'minutes' ? `${(m.latest / 60).toFixed(1)} h` : `${m.latest}${f === 'bpm' ? ' bpm' : f.endsWith('_pct') ? '%' : ''}`;
     const ch = m.change30 == null ? '' : `${m.change30 > 0 ? '+' : ''}${f === 'kg' && imperial() ? (m.change30 * LB).toFixed(1) + ' lb' : f.endsWith('_cm') && imperial() ? (m.change30 / IN).toFixed(1) + ' in' : m.change30} over 30 days`;
@@ -200,20 +216,34 @@ async function bodyTab() {
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => layout()) : null; ro?.observe(stage); cleanup = () => ro?.disconnect();
 }
 
+
+// ---- labs: the latest result for each test as a coloured bar, with its date ----
+async function labsTab() {
+  const o = await api('/api/overview'); state.profile = o.profile;
+  const m = o.summary.kinds.lab?.metrics || {};
+  const { records } = await api('/api/records?kind=lab&days=3650&limit=2000');
+  const dateOf = f => { const r = records.find(x => typeof x.values[f] === 'number'); return r ? fmtDay(r.day) : ''; };
+  const bars = LABS.filter(([f]) => m[f]).map(([f, title, unit, def]) => { const v = m[f].latest, b = bandOf(def, v);
+    return h('div', {}, zoneBar(title, `${v} ${unit}`, v, def, `Tested ${dateOf(f)}`), h('button', { class: 'ghost', onclick: () => { state.focus = ['lab', f]; go('overview'); } }, 'See the trend')); });
+  view.replaceChildren(h('section', {}, h('h2', {}, 'Lab results'),
+    bars.length ? bars : [h('p', {}, 'No lab results yet. Add them by hand, or import a spreadsheet with columns such as LDL, HDL, A1C and Glucose.'), h('button', { class: 'act', onclick: () => go('add') }, 'Add lab results'), h('button', { class: 'ghost', onclick: () => go('import') }, 'Import a file')],
+    h('p', { class: 'dim' }, 'Colour and words show where each result falls on the usual adult reference range. Ranges differ between labs, ages and health conditions, and a result outside a range is not a diagnosis. Your clinician’s reading comes first.')));
+}
+
 // ---- add by hand ----
 async function add() {
   const { profile } = await api('/api/overview'); state.profile = profile;
   const kindSel = h('select', { id: 'kind' }, Object.entries(KIND).map(([k, l]) => h('option', { value: k }, l)));
   const fields = h('div'), when = h('div'), ctx = h('div'), out = h('div');
   const build = () => {
-    const k = kindSel.value, daily = k === 'sleep' || k === 'activity';
+    const k = kindSel.value, daily = DAILY.has(k);
     when.replaceChildren(h('label', { for: 'when' }, daily ? 'Date' : 'Date and time'), h('input', { id: 'when', type: daily ? 'date' : 'datetime-local', value: daily ? localInput().slice(0, 10) : localInput() }));
     fields.replaceChildren(...FIELDS[k].map(([f, l, u, step]) => [h('label', { for: 'f-' + f }, f === 'kg' ? `Weight (${profile.units})` : u === 'len' ? `${l} (${profile.units === 'lb' ? 'in' : 'cm'})` : l), h('input', { id: 'f-' + f, type: 'number', step, min: 0, inputmode: 'decimal' })]).flat());
     ctx.replaceChildren(...(k === 'heart' ? [h('label', { for: 'ctx' }, 'When'), h('select', { id: 'ctx' }, ['resting', 'active', 'other'].map(x => h('option', { value: x }, x)))] : []));
   };
   kindSel.addEventListener('change', build); build();
   const save = async () => {
-    const k = kindSel.value, values = {}, daily = k === 'sleep' || k === 'activity', w = document.getElementById('when').value;
+    const k = kindSel.value, values = {}, daily = DAILY.has(k), w = document.getElementById('when').value;
     for (const [f] of FIELDS[k]) { const v = document.getElementById('f-' + f).value; if (v === '') continue; let n = Number(v);
       if (f === 'kg' && profile.units === 'lb') n /= LB; if (f.endsWith('_cm') && profile.units === 'lb') n *= IN; if (f.endsWith('hours') || f === 'hours') { values[f === 'hours' ? 'minutes' : f.replace('hours', 'minutes')] = Math.round(n * 60); continue; } values[f] = n; }
     const body = { kind: k, values }; if (daily) body.day = w; else { body.ts = new Date(w).toISOString(); body.day = w.slice(0, 10); } if (k === 'heart') body.context = document.getElementById('ctx').value;
@@ -275,7 +305,7 @@ async function importTab() {
 async function records() {
   const sel = h('select', { 'aria-label': 'Kind' }, [h('option', { value: '' }, 'Everything'), ...Object.entries(KIND).map(([k, l]) => h('option', { value: k }, l))]), list = h('div');
   const load = async () => { const { records } = await api(`/api/records?days=3650&limit=300${sel.value ? `&kind=${sel.value}` : ''}`);
-    list.replaceChildren(records.length ? h('table', {}, ...records.map(r => h('tr', {}, h('td', {}, (r.kind === 'sleep' || r.kind === 'activity') ? fmtDay(r.day) : fmtDate(r.ts)), h('td', {}, `${KIND[r.kind]}: ${describe(r)}`), h('td', { class: 'dim' }, r.source), h('td', {}, h('button', { class: 'ghost', 'aria-label': 'Delete this record', onclick: async () => { if (confirm('Delete this record?')) { await api(`/api/records/${r.id}`, 'DELETE', {}); load(); } } }, 'Delete'))))) : h('p', { class: 'dim' }, 'No records.')); };
+    list.replaceChildren(records.length ? h('table', {}, ...records.map(r => h('tr', {}, h('td', {}, DAILY.has(r.kind) ? fmtDay(r.day) : fmtDate(r.ts)), h('td', {}, `${KIND[r.kind]}: ${describe(r)}`), h('td', { class: 'dim' }, r.source), h('td', {}, h('button', { class: 'ghost', 'aria-label': 'Delete this record', onclick: async () => { if (confirm('Delete this record?')) { await api(`/api/records/${r.id}`, 'DELETE', {}); load(); } } }, 'Delete'))))) : h('p', { class: 'dim' }, 'No records.')); };
   sel.addEventListener('change', load); view.replaceChildren(h('section', {}, h('h2', {}, 'Records'), sel, list)); await load();
 }
 
