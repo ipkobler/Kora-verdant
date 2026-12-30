@@ -1,5 +1,5 @@
-# Add this service to KORA's compose file when you are ready to run Verdant. No ports are published: KORA reaches it
-# on the internal network and is the only way in. Build first:  docker build -t kora-verdant .
+# Add this service to KORA's compose file when you are ready to run Verdant. No ports are published: KORA, KAIROS and Caddy reach
+# it on the internal network. Build first:  docker build -t kora-verdant .
 services:
   verdant:
     image: kora-verdant
@@ -8,6 +8,13 @@ services:
       MODULE_ID: verdant
       MODULE_KEY: ${VERDANT_MODULE_KEY}        # the one-time key KORA shows when you add the module
       KORA_URL: http://kira-orb:8080               # KORA's internal address
+      KAIROS_MODULE_KEY: ${VERDANT_KAIROS_KEY:-}   # the one KAIROS shows. Both can be set while the two run side by side.
+      KAIROS_URL: http://kairos:8080
+      # Verdant's own address, with the shared login. Leave VERDANT_HOST empty to keep that door closed.
+      VERDANT_HOST: ${VERDANT_HOST:-}              # verdant.bigsixtech.tech
+      LOGIN_URL: https://login.bigsixtech.tech
+      LOGIN_CHECK_URL: http://kairos-login:9091
+      OWNER_EMAIL: ${ORB_EMAIL}                    # the administrator's email in KORA and KAIROS: their records are kept under "main-admin"
       VERDANT_DATA_KEY: ${VERDANT_DATA_KEY}    # openssl rand -hex 32. Back it up apart from the data volume.
     volumes: [verdant-data:/data]
     networks: [agentnet]

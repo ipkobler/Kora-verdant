@@ -44,7 +44,7 @@ test('Verdant with real KORA', { skip: have ? false : `no KORA checkout at ${KOR
     assert.match(KEY, /^kmk_/);
     mod = spawn(process.execPath, ['server.js'], { stdio: 'ignore', env: { ...process.env, PORT: String(MOD), MODULE_ID: 'verdant', MODULE_KEY: KEY, KORA_URL: kbase, DATA_DIR: mkdtempSync(join(tmpdir(), 'verdant-data-')), VERDANT_DATA_KEY: 'a'.repeat(64) } });
     const m = await until(async () => { const x = (await call(admin, '/api/admin/modules/verdant')).body.module; return x?.status === 'pending' && x; });
-    assert.equal(m.manifest.codename, 'Apple'); assert.deepEqual(m.manifest.tools.map(t => t.name), ['get_summary', 'list_records', 'add_record']);
+    assert.equal(m.manifest.codename, 'Apple'); assert.deepEqual(m.manifest.tools.map(t => t.name), ['get_summary', 'list_records', 'add_record', 'suggest', 'list_suggestions']);
     assert.equal((await call(admin, '/api/admin/modules/verdant/approve', { grant: { agents: ['health'], scopes: ['health:read', 'health:write'], tools: ['get_summary', 'list_records', 'add_record'], instructions: 'Wellness support, not medicine.' } })).status, 200);
     assert.equal((await call(admin, '/api/admin/modules/verdant', { enabled: true }, 'PATCH')).status, 200);
     assert.equal((await call(admin, '/api/admin/modules/verdant/check', {})).body.health.ok, true);

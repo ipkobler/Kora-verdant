@@ -1,6 +1,6 @@
 # Verdant
 
-The health and wellness module for [KORA](https://github.com/ipkobler/kora). Verdant runs next to KORA and is wrapped by it: one sign-in, one address (`/m/verdant/`), and agents that can use its tools for the person they are talking to.
+The family's health and wellness app. It opens at its own address with the shared login, and inside KORA and KAIROS (`/m/verdant/`), where agents can use its tools for the person they are talking to. It keeps working when KORA and KAIROS are off.
 
 **Wellness support, not medicine.** Nothing in Verdant is a diagnosis, and estimates are labelled as estimates.
 
@@ -16,11 +16,20 @@ The health and wellness module for [KORA](https://github.com/ipkobler/kora). Ver
 
 ## How your data is protected
 
-- **Per person.** Everything is keyed by the `sub` in KORA's signed 60-second assertion and nothing else. No header, query or body field is ever believed about who is asking. KORA's administrator gets the same access as anyone else: their own records.
+- **Per person.** Everything is keyed by one account id: the `sub` in the platform's signed 60-second assertion, or, at Verdant's own address, the person the shared login names. No other header, query or body field is ever believed about who is asking. KORA's administrator gets the same access as anyone else: their own records.
 - **Encrypted at rest.** Every health value is sealed with AES-256-GCM using a key derived for that person from one master key, and bound to the person and kind of record, so a row copied to another person won't open. Day, kind and source stay readable so records can be found and de-duplicated.
 - **Audit by counts only.** The log holds actions and counts, never values.
 - **Imports are reviewed.** CSV rows go through the same validation as manual entry, and the preview expires after 15 minutes and belongs to the person who made it.
 - **No cloud.** Apple sends nothing anywhere. Analysis on cloud models arrives in 1.2, per person, opt-in.
+
+- **Agents have no other way in.** They use a few tools over the platform's signed connection, never the database, with the scopes the person agreed to. The shared login doesn't open the tools.
+
+## 1.2.2-Apple: a standalone app
+
+- **Its own address** with the shared login (the same accounts as KAIROS). The person's records are the same ones they see from KORA and KAIROS.
+- **Suggestions.** An agent can save a suggestion; the person accepts, dismisses or snoozes it, with a reason the agent can read. This needs two new permissions, `suggestions:read` and `suggestions:write`: the administrator approves it under Modules, then each person agrees to it.
+- **The log names the agent** and lists what it read, suggested and added.
+- KORA and KAIROS can both be connected at the same time, each with its own key.
 
 ## Run it
 
@@ -31,6 +40,10 @@ Verdant needs Node 22.13 or newer (it uses the built-in `node:sqlite`).
 | `MODULE_KEY` | The one-time key KORA shows when you add the module |
 | `MODULE_ID` | Defaults to `verdant` |
 | `KORA_URL` | KORA's internal address, for example `http://kira-orb:8080`. Verdant pairs itself at start |
+| `KAIROS_MODULE_KEY`, `KAIROS_URL` | The same two for KAIROS, for example `http://kairos:8080` |
+| `VERDANT_HOST` | Verdant's own address, for example `verdant.bigsixtech.tech`. Without it, only KORA and KAIROS can open Verdant |
+| `LOGIN_URL`, `LOGIN_CHECK_URL` | The shared login: its public address, and `http://kairos-login:9091` |
+| `OWNER_EMAIL` | The administrator's email. Their records are kept under `main-admin`, as in KORA |
 | `DATA_DIR` | Where the database lives. `/data` in the container; give it its own volume |
 | `VERDANT_DATA_KEY` | The master encryption key, 64 hex characters (`openssl rand -hex 32`). Keep it apart from the database and back it up separately: **without it the data cannot be read** |
 | `PORT` | Defaults to 3000 |

@@ -3,6 +3,7 @@
   set(new URLSearchParams(location.search).get('theme'));
   addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.type === 'kora-theme') set(e.data.theme); }); })();
 // Verdant's page. Everything is built with the DOM and textContent: nothing from a file, a record or the server is ever put in as HTML.
+const DIRECT = document.querySelector('meta[name=direct]').content === '1';      // opened at Verdant's own address, not inside KORA or KAIROS
 const P = document.querySelector('meta[name=prefix]').content, view = document.getElementById('view'), tabs = document.getElementById('tabs');
 const LB = 2.2046226218, IN = 2.54;
 const KIND = { weight: 'Weight', measure: 'Body measurements', body: 'Body composition', sleep: 'Sleep', heart: 'Heart rate', activity: 'Activity', lab: 'Lab results' };
@@ -33,7 +34,7 @@ let state = { tab: 'overview', profile: { units: 'kg' }, focus: null };
 
 const h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v;   // set through the style object: the page's policy blocks style attributes
           else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); } for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(String(c))); return e; };
-const api = async (path, method = 'GET', body) => { const r = await fetch(P + path, { method, headers: body !== undefined ? { 'content-type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Something went wrong.'); return j; };
+const api = async (path, method = 'GET', body) => { const r = await fetch(P + path, { method, headers: body !== undefined ? { 'content-type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (r.status === 401 && DIRECT) location.reload(); if (!r.ok) throw new Error(j.error || 'Something went wrong.'); return j; };
 const note = (text, err) => h('div', { class: 'msg' + (err ? ' err' : ''), role: err ? 'alert' : 'status' }, text);
 const showUnit = kg => state.profile.units === 'lb' ? `${(kg * LB).toFixed(1)} lb` : `${kg} kg`;
 const imperial = () => state.profile.units === 'lb';
@@ -125,11 +126,25 @@ function chart(points, label) {
   if (points.length <= 120) for (const p of points) el('circle', { cx: X(p.t), cy: Y(p.v), r: 3, fill: 'var(--ok)' });
   return svg;
 }
+// ---- suggestions: what an agent proposed, for the person to decide on ----
+async function suggestionBox(root = h('section')) {
+  const { suggestions } = await api('/api/suggestions'), open = suggestions.filter(s => s.status === 'open'), past = suggestions.filter(s => s.status !== 'open'); if (!suggestions.length) return null;
+  const from = s => `${s.agent ? `From ${s.agent[0].toUpperCase()}${s.agent.slice(1)}, ` : ''}${fmtDate(s.at)}`, msg = h('div');
+  const decide = async (s, status, reason, days) => { try { await api(`/api/suggestions/${s.id}`, 'PUT', { status, reason, days }); await suggestionBox(root); } catch (e) { msg.replaceChildren(note(e.message, true)); } };
+  const one = s => {
+    const reason = h('input', { placeholder: 'Reason (optional)', maxlength: 300, 'aria-label': `Reason: ${s.title}` }), days = h('select', { 'aria-label': 'Snooze for' }, [[1, '1 day'], [7, '1 week'], [30, '1 month']].map(([v, l]) => h('option', { value: v, selected: v === 7 }, l)));
+    return h('div', { class: 'sugg' }, h('strong', {}, s.title), h('p', {}, s.why), h('div', { class: 'dim' }, from(s)), reason,
+      h('div', { class: 'acts' }, h('button', { class: 'act', onclick: () => decide(s, 'accepted', reason.value) }, 'Accept'), h('button', { class: 'ghost', onclick: () => decide(s, 'dismissed', reason.value) }, 'Dismiss'), h('button', { class: 'ghost', onclick: () => decide(s, 'snoozed', reason.value, Number(days.value)) }, 'Snooze'), days)); };
+  const said = s => `${s.status === 'accepted' ? 'Accepted' : s.status === 'dismissed' ? 'Dismissed' : `Snoozed until ${fmtDate(s.until)}`}${s.reason ? `: ${s.reason}` : ''}`;
+  root.replaceChildren(h('h2', {}, 'Suggestions'), h('p', { class: 'dim' }, 'Ideas from your health companion, not medical advice. You decide.'), msg, ...(open.length ? open.map(one) : [h('p', { class: 'dim' }, 'Nothing waiting for you.')]),
+    past.length ? h('details', {}, h('summary', {}, `Decided (${past.length})`), ...past.slice(0, 30).map(s => h('div', { class: 'sugg' }, h('strong', {}, s.title), h('div', { class: 'dim' }, said(s))))) : '');
+  return root;
+}
 async function overview() {
-  const o = await api('/api/overview'); state.profile = o.profile; const cat = await loadCat();
+  const o = await api('/api/overview'); state.profile = o.profile; const cat = await loadCat(), sugg = await suggestionBox();
   const total = Object.values(o.counts).reduce((a, b) => a + b, 0);
   const box = h('div');
-  if (!total) { view.replaceChildren(h('section', {}, h('h2', {}, o.name ? `Welcome, ${o.name}` : 'Welcome'), h('p', {}, 'Nothing recorded yet. Add a record by hand or import your scale’s CSV file, and your trends and summary will appear here.'), h('button', { class: 'act', onclick: () => go('add') }, 'Add a record'), h('button', { class: 'ghost', onclick: () => go('import') }, 'Import a file'))); return; }
+  if (!total) { view.replaceChildren(h('section', {}, h('h2', {}, o.name ? `Welcome, ${o.name}` : 'Welcome'), h('p', {}, 'Nothing recorded yet. Add a record by hand or import your scale’s CSV file, and your trends and summary will appear here.'), h('button', { class: 'act', onclick: () => go('add') }, 'Add a record'), h('button', { class: 'ghost', onclick: () => go('import') }, 'Import a file')), ...(sugg ? [sugg] : [])); return; }
   const cards = h('div', { class: 'grid' });
   for (const [kind, k] of Object.entries(o.summary.kinds)) {
     if (kind === 'lab') continue;   // labs have their own page
@@ -149,7 +164,7 @@ async function overview() {
     holder.replaceChildren(chart(pts, l)); };
   sel.addEventListener('change', draw); rng.addEventListener('change', draw);
   const fi = state.focus ? avail.findIndex(([k, f]) => k === state.focus[0] && f === state.focus[1]) : -1; state.focus = null; if (fi >= 0) sel.value = String(fi);
-  view.replaceChildren(...(zb ? [zb] : []), cards, h('section', {}, h('h2', {}, 'Trend'), h('div', { class: 'row' }, sel, rng), holder));
+  view.replaceChildren(...(sugg ? [sugg] : []), ...(zb ? [zb] : []), cards, h('section', {}, h('h2', {}, 'Trend'), h('div', { class: 'row' }, sel, rng), holder));
   if (avail.length) draw();
 }
 
@@ -428,11 +443,11 @@ async function privacy() {
     h('section', {}, h('h2', {}, 'Cloud analysis'),
       h('label', { class: 'row', for: 'cloud', style: 'align-items:center' }, cloud, h('span', {}, 'Allow my data to be analysed by cloud AI providers')), h('p', { class: 'dim' }, 'Off means nothing leaves your network. Verdant doesn’t send anything anywhere yet; this setting is kept for when analysis arrives, and it will always show you what is sent first.'),
       h('button', { class: 'act', onclick: saveProfile }, 'Save'), msg),
-    h('section', {}, h('h2', {}, 'Your data'), h('p', { class: 'dim' }, 'Only you can see your records here. Your KORA administrator can’t read them, and the agent you chat with only sees what you’ve allowed in Settings → Modules.'),
+    h('section', {}, h('h2', {}, 'Your data'), h('p', { class: 'dim' }, 'Only you can see your records here. The administrator can’t read them, and an agent only sees what you’ve allowed under Settings → Modules in KORA or KAIROS.'),
       h('button', { class: 'ghost', onclick: async () => { const r = await fetch(P + '/api/export'); const url = URL.createObjectURL(await r.blob()); const a = h('a', { href: url, download: 'verdant-export.json' }); document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url); } }, 'Download everything'),
       h('h3', {}, 'Delete all my data'), h('p', { class: 'dim' }, 'Removes every record and your settings from Verdant. This can’t be undone.'), confirmBox,
       h('button', { class: 'danger', onclick: async () => { try { const r = await api('/api/me', 'DELETE', { confirm: confirmBox.value }); confirmBox.value = ''; msg.replaceChildren(note(`Deleted ${r.deleted} record${r.deleted === 1 ? '' : 's'}.`)); } catch (e) { msg.replaceChildren(note(e.message, true)); } } }, 'Delete everything')),
-    h('section', {}, h('h2', {}, 'Recent activity'), h('p', { class: 'dim' }, 'Counts only. This log never holds your values.'), entries.length ? h('table', {}, ...entries.slice(0, 25).map(e => h('tr', {}, h('td', {}, fmtDate(e.at)), h('td', {}, `${e.action}${e.kind ? ' ' + e.kind : ''}${e.n != null ? ' ×' + e.n : ''}`), h('td', { class: 'dim' }, e.via)))) : h('p', { class: 'dim' }, 'Nothing yet.')));
+    h('section', {}, h('h2', {}, 'Recent activity'), h('p', { class: 'dim' }, 'Counts only. This log never holds your values.'), entries.length ? h('table', {}, ...entries.slice(0, 25).map(e => h('tr', {}, h('td', {}, fmtDate(e.at)), h('td', {}, `${e.action}${e.kind ? ' ' + e.kind : ''}${e.n != null ? ' ×' + e.n : ''}`), h('td', { class: 'dim' }, e.agent ? `${e.agent} (agent)` : e.via)))) : h('p', { class: 'dim' }, 'Nothing yet.')));
 }
 // First use: the person reads how their data is handled, and accepts, before anything else. Agent tools stay shut until then (the server enforces it).
 async function start() {
@@ -450,3 +465,5 @@ async function start() {
   go('overview');
 }
 start();
+
+{ const out = document.getElementById('signout'); if (DIRECT && out) { out.hidden = false; out.addEventListener('click', async () => { out.disabled = true; try { const r = await api('/logout', 'POST', {}); location.href = r.next; } catch (e) { out.disabled = false; alert(e.message); } }); } }

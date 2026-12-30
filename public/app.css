@@ -44,3 +44,6 @@ button.ghost[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 .lsum{margin:6px 0 10px}
 .lsum h3{margin:6px 0}
 .lsum ul{padding-left:20px;margin:6px 0}
+
+.sugg{border-top:1px solid var(--line);padding:10px 0}.sugg p{margin:4px 0}.sugg .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.sugg .acts button{margin:0;min-height:44px}.sugg .acts select{width:auto;min-height:44px}.sugg input{margin-top:8px}
+#signout{margin-left:auto;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:44px;font:inherit;cursor:pointer}#signout[hidden]{display:none}
