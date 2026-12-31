@@ -1,4 +1,4 @@
-// Lab results: the list of tests Verdant knows, and a reader for lab-report text (Quest-style layout, one test per line).
+// Lab results: the list of tests Rootwell knows, and a reader for lab-report text (Quest-style layout, one test per line).
 // Only test names, numbers, the lab's own reference range and the collection date are ever taken from a report.
 // Names, dates of birth, phone numbers, ids and doctors are never read into a record.
 import { execFile } from 'node:child_process';

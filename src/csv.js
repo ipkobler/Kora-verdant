@@ -46,7 +46,7 @@ function dateParts(str, order) {
   if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null;
   return { y, mo, d, h, mi, timed: hh !== undefined };
 }
-// Labs outside the US print mmol/L (or nmol/L, mmol/mol); Verdant keeps the US units, so convert when the header says so.
+// Labs outside the US print mmol/L (or nmol/L, mmol/mol); Rootwell keeps the US units, so convert when the header says so.
 const labUnits = (field, header, n) => {
   const h = String(header).toLowerCase(), mm = /mmol\/l|mmol\s*l/.test(h);
   if (/^(total_chol|ldl|hdl)$/.test(field) && mm) return n * 38.67;

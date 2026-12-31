@@ -1,4 +1,4 @@
-// Verdant on its own address with the shared login (KAIROS Story 8), suggestions, and the log that names the agent.
+// Rootwell on its own address with the shared login (KAIROS Story 8), suggestions, and the log that names the agent.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -31,7 +31,7 @@ async function standalone(people) {
   return { ...v, go, auth, later: ms => { at += ms; }, close: async () => { v.close(); await auth.close(); } };
 }
 
-test('the same records from KORA, KAIROS and Verdant’s own address', async t => {
+test('the same records from KORA, KAIROS and Rootwell’s own address', async t => {
   const people = { ian: { email: 'ian@b.co', groups: ['admins'] }, dana: { email: 'dana@b.co', name: 'Dana', groups: ['app-verdant'] }, moved: { email: 'new@b.co', groups: ['app-verdant', `id-${accountId('old@b.co')}`] } }, v = await standalone(people); t.after(v.close);
   await v.call('/api/records', { as: token({ sub: 'main-admin' }), method: 'POST', body: { kind: 'weight', values: { kg: 80 } } });
   await v.call('/api/records', { as: token({ sub: accountId('dana@b.co') }), method: 'POST', body: { kind: 'weight', values: { kg: 60 } } });

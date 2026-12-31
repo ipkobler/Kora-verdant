@@ -1,4 +1,4 @@
-// Verdant's own address uses the shared login (Authelia, KAIROS Story 6): Verdant asks it who the person is, for every
+// Rootwell's own address uses the shared login (Authelia, KAIROS Story 6): Rootwell asks it who the person is, for every
 // request, and never checks a password itself. It doesn't need KAIROS or KORA to be running.
 //
 // Records are kept under the person's KORA/KAIROS account id. The login service passes it on as a group (id-…), so a changed
@@ -26,7 +26,7 @@ export class SharedLogin {
   isHere(req) { return this.on && low(req.headers['x-forwarded-host'] || req.headers.host).replace(/:\d+$/, '') === this.host; }
   cookieOf(req) { return new RegExp(`(?:^|;\\s*)${COOKIE}=([^;\\s]+)`).exec(req.headers.cookie || '')?.[1] || ''; }
 
-  /** { state: 'in', person } | 'out' | 'refused' (signed in, but Verdant is off for them) | 'down' */
+  /** { state: 'in', person } | 'out' | 'refused' (signed in, but Rootwell is off for them) | 'down' */
   async who(req) {
     const cookie = this.cookieOf(req); if (!cookie) return { state: 'out' };
     const now = this.now(), had = this.known.get(cookie);

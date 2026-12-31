@@ -151,7 +151,7 @@ test('profile: validated fields, cleared with null, and only the summary’s per
   assert.equal((await put({})).json.profile.height_cm, 180, 'unmentioned fields are left alone');
 });
 
-test('the manifest offers switch words KORA can use to open Verdant by voice', async () => {
+test('the manifest offers switch words KORA can use to open Rootwell by voice', async () => {
   const { manifestFor } = await import('../src/app.js');
   const m = manifestFor('verdant');
   assert.ok(m.switchWords.includes('talk about my health') && m.switchWords.includes('review my health data'));
@@ -280,4 +280,12 @@ test('1.2.1: scheduled sync is off until switched on, only adds, and the last sy
   await call('/api/sync/device', { records: recs }); clock += 25 * 3600e3;
   assert.equal((await call('/api/sync/undo', {})).status, 410, 'too late after 24 hours');
   assert.equal((await call('/api/profile', { sync_on: false }, 'PUT')).status, 200); assert.equal((await call('/api/sync/device', { records: recs })).status, 403);
+});
+
+test('people see Rootwell, and everything stored or connected keeps the id verdant', async () => {
+  const { manifestFor } = await import('../src/app.js'), { readFileSync } = await import('node:fs');
+  const m = manifestFor('verdant'); assert.equal(m.name, 'Rootwell'); assert.equal(m.id, 'verdant');
+  for (const w of ['open root well', 'open verdant']) assert.ok(m.switchWords.includes(w), w);      // two words is how speech is often heard; the old name still works
+  assert.doesNotMatch(JSON.stringify({ ...m, id: '', switchWords: [] }), /verdant/i);
+  for (const f of ['index.html', 'app.js']) assert.doesNotMatch(readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8'), /verdant/i, f);
 });

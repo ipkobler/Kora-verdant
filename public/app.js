@@ -2,8 +2,8 @@
 (() => { const set = t => { if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; };
   set(new URLSearchParams(location.search).get('theme'));
   addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.type === 'kora-theme') set(e.data.theme); }); })();
-// Verdant's page. Everything is built with the DOM and textContent: nothing from a file, a record or the server is ever put in as HTML.
-const DIRECT = document.querySelector('meta[name=direct]').content === '1';      // opened at Verdant's own address, not inside KORA or KAIROS
+// Rootwell's page. Everything is built with the DOM and textContent: nothing from a file, a record or the server is ever put in as HTML.
+const DIRECT = document.querySelector('meta[name=direct]').content === '1';      // opened at Rootwell's own address, not inside KORA or KAIROS
 const P = document.querySelector('meta[name=prefix]').content, view = document.getElementById('view'), tabs = document.getElementById('tabs');
 const LB = 2.2046226218, IN = 2.54;
 const KIND = { weight: 'Weight', measure: 'Body measurements', body: 'Body composition', sleep: 'Sleep', heart: 'Heart rate', activity: 'Activity', lab: 'Lab results' };
@@ -305,7 +305,7 @@ function phoneSection() {
   const days = h('select', { id: 'hcdays', 'aria-label': 'How far back' }, [[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days']].map(([v, l]) => h('option', { value: v, selected: v === 30 }, l)));
   const draw = () => { const st = call('healthStatus');
     if (!st.available) { out.replaceChildren(h('p', { class: 'dim' }, 'Health Connect isn’t available on this phone. Install or update it from the Play Store, then come back.')); return; }
-    if (!st.granted) { out.replaceChildren(h('p', {}, 'Let Verdant read your weight, body fat, resting heart rate, steps and sleep from Health Connect. Android asks you first, and you can switch any of them off later.'), h('button', { class: 'act', onclick: () => { bridge.healthRequest(); setTimeout(draw, 1500); } }, 'Connect Health Connect'), h('button', { class: 'ghost', onclick: draw }, 'I’ve allowed it')); return; }
+    if (!st.granted) { out.replaceChildren(h('p', {}, 'Let Rootwell read your weight, body fat, resting heart rate, steps and sleep from Health Connect. Android asks you first, and you can switch any of them off later.'), h('button', { class: 'act', onclick: () => { bridge.healthRequest(); setTimeout(draw, 1500); } }, 'Connect Health Connect'), h('button', { class: 'ghost', onclick: draw }, 'I’ve allowed it')); return; }
     out.replaceChildren(h('p', { class: 'dim' }, 'You’ll see what was found before anything is saved.'), days, h('button', { class: 'act', onclick: sync }, 'Read from Health Connect'), h('div', { id: 'hcout' })); };
   const sync = async () => { const res = document.getElementById('hcout'); res.replaceChildren(h('p', { class: 'dim' }, 'Reading…'));
     try { const r = call('healthRead', Number(days.value)); if (r.error) throw new Error(r.error); if (!r.records?.length) throw new Error('Health Connect had nothing new in that range.');
@@ -334,7 +334,7 @@ async function importTab() {
     const box = h('section', {}, h('h2', {}, 'Check before saving'), h('p', {}, `${p.results.length} result${p.results.length === 1 ? '' : 's'} from a report collected ${fmtDay(p.day)}.${p.fasting === true ? ' Marked fasting.' : p.fasting === false ? ' Marked not fasting.' : ''}`),
       p.duplicate ? h('p', { class: 'dim' }, 'You already saved this report, so there is nothing new to add.') : null,
       h('table', {}, h('tr', {}, h('th', {}, 'Test'), h('th', {}, 'Result'), h('th', {}, 'Lab range')), ...p.results.map(x => h('tr', {}, h('td', {}, x.label), h('td', {}, `${x.value}${x.unit ? ' ' + x.unit : ''}${flag(x) ? ' · ' + flag(x) : ''}`), h('td', { class: 'dim' }, x.ref ? refText(x.ref) : '—')))),
-      p.skipped.length ? h('p', { class: 'dim' }, `Not saved (not on Verdant’s list yet): ${p.skipped.join(', ')}.`) : null,
+      p.skipped.length ? h('p', { class: 'dim' }, `Not saved (not on Rootwell’s list yet): ${p.skipped.join(', ')}.`) : null,
       h('p', { class: 'dim' }, 'Only test names, results, the lab’s ranges and the collection date are kept. Your name, birth date, ids, doctor and the PDF itself are not.'),
       h('button', { class: 'act', disabled: p.duplicate, onclick: async () => { try { const c = await api('/api/import/confirm', 'POST', { token: p.token }); out.replaceChildren(note(`Saved ${p.results.length} lab results.`), h('button', { class: 'act', onclick: () => go('labs') }, 'See my labs')); } catch (e) { out.replaceChildren(note(e.message, true)); } } }, 'Save these'),
       h('button', { class: 'ghost', onclick: () => out.replaceChildren() }, 'Cancel'));
@@ -415,10 +415,10 @@ async function syncSection() {
     const st = await api('/api/sync'), on = h('input', { id: 'syncon', type: 'checkbox', checked: st.on });
     on.addEventListener('change', async () => { try { await api('/api/profile', 'PUT', { sync_on: on.checked }); if (hasBridge && typeof bridge.setHealthSync === 'function') bridge.setHealthSync(on.checked); if (on.checked && hasBridge) (bridge.healthRequestSync || bridge.healthRequest).call(bridge); setTimeout(draw, on.checked ? 1500 : 0); } catch (e) { on.checked = !on.checked; out.replaceChildren(note(e.message, true)); } });
     const parts = [h('h2', {}, 'Automatic sync'),
-      h('p', { class: 'dim' }, 'Lets the KORA Android app copy new weight, body fat, resting heart rate, steps and sleep from Health Connect into Verdant about every 6 hours, and whenever you open the app. It only adds readings you don’t already have. It never replaces anything.'),
+      h('p', { class: 'dim' }, 'Lets the KORA Android app copy new weight, body fat, resting heart rate, steps and sleep from Health Connect into Rootwell about every 6 hours, and whenever you open the app. It only adds readings you don’t already have. It never replaces anything.'),
       h('label', { for: 'syncon', class: 'row' }, on, ' Sync from Health Connect automatically'),
-      !hasBridge ? h('p', { class: 'dim' }, 'The switch is saved here, but syncing runs in the KORA Android app. Open Verdant inside the app to use it.') : null,
-      st.on && hasBridge && typeof bridge.healthSyncStatus === 'function' ? (() => { const b = call('healthSyncStatus'); return !b.backgroundGranted ? h('p', { class: 'dim' }, 'Android hasn’t allowed Verdant to read in the background yet, so it will only sync while the app is open.', h('button', { class: 'ghost', onclick: () => { bridge.healthRequestSync(); setTimeout(draw, 1500); } }, 'Allow background sync')) : null; })() : null,
+      !hasBridge ? h('p', { class: 'dim' }, 'The switch is saved here, but syncing runs in the KORA Android app. Open Rootwell inside the app to use it.') : null,
+      st.on && hasBridge && typeof bridge.healthSyncStatus === 'function' ? (() => { const b = call('healthSyncStatus'); return !b.backgroundGranted ? h('p', { class: 'dim' }, 'Android hasn’t allowed Rootwell to read in the background yet, so it will only sync while the app is open.', h('button', { class: 'ghost', onclick: () => { bridge.healthRequestSync(); setTimeout(draw, 1500); } }, 'Allow background sync')) : null; })() : null,
       st.on ? h('p', {}, st.checked_at ? `Last checked ${when(st.checked_at)}.` : 'Waiting for the first sync.') : h('p', { class: 'dim' }, 'Off.')];
     if (st.on && hasBridge) parts.push(h('button', { class: 'ghost', onclick: async () => { const r = call('healthRead', 3); if (r.error) { out.replaceChildren(note(r.error, true)); return; } try { const x = await api('/api/sync/device', 'POST', { records: r.records || [] }); out.replaceChildren(note(x.added ? `Added ${x.added} new record${x.added === 1 ? '' : 's'}.` : 'Nothing new.')); draw(); } catch (e) { out.replaceChildren(note(e.message, true)); } } }, 'Sync now'));
     if (st.last) {
@@ -441,11 +441,11 @@ async function privacy() {
   const saveProfile = async () => { try { const r = await api('/api/profile', 'PUT', { cloud_analysis: cloud.checked }); state.profile = r.profile; msg.replaceChildren(note('Saved.')); } catch (e) { msg.replaceChildren(note(e.message, true)); } };
   view.replaceChildren(
     h('section', {}, h('h2', {}, 'Cloud analysis'),
-      h('label', { class: 'row', for: 'cloud', style: 'align-items:center' }, cloud, h('span', {}, 'Allow my data to be analysed by cloud AI providers')), h('p', { class: 'dim' }, 'Off means nothing leaves your network. Verdant doesn’t send anything anywhere yet; this setting is kept for when analysis arrives, and it will always show you what is sent first.'),
+      h('label', { class: 'row', for: 'cloud', style: 'align-items:center' }, cloud, h('span', {}, 'Allow my data to be analysed by cloud AI providers')), h('p', { class: 'dim' }, 'Off means nothing leaves your network. Rootwell doesn’t send anything anywhere yet; this setting is kept for when analysis arrives, and it will always show you what is sent first.'),
       h('button', { class: 'act', onclick: saveProfile }, 'Save'), msg),
     h('section', {}, h('h2', {}, 'Your data'), h('p', { class: 'dim' }, 'Only you can see your records here. The administrator can’t read them, and an agent only sees what you’ve allowed under Settings → Modules in KORA or KAIROS.'),
-      h('button', { class: 'ghost', onclick: async () => { const r = await fetch(P + '/api/export'); const url = URL.createObjectURL(await r.blob()); const a = h('a', { href: url, download: 'verdant-export.json' }); document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url); } }, 'Download everything'),
-      h('h3', {}, 'Delete all my data'), h('p', { class: 'dim' }, 'Removes every record and your settings from Verdant. This can’t be undone.'), confirmBox,
+      h('button', { class: 'ghost', onclick: async () => { const r = await fetch(P + '/api/export'); const url = URL.createObjectURL(await r.blob()); const a = h('a', { href: url, download: 'rootwell-export.json' }); document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url); } }, 'Download everything'),
+      h('h3', {}, 'Delete all my data'), h('p', { class: 'dim' }, 'Removes every record and your settings from Rootwell. This can’t be undone.'), confirmBox,
       h('button', { class: 'danger', onclick: async () => { try { const r = await api('/api/me', 'DELETE', { confirm: confirmBox.value }); confirmBox.value = ''; msg.replaceChildren(note(`Deleted ${r.deleted} record${r.deleted === 1 ? '' : 's'}.`)); } catch (e) { msg.replaceChildren(note(e.message, true)); } } }, 'Delete everything')),
     h('section', {}, h('h2', {}, 'Recent activity'), h('p', { class: 'dim' }, 'Counts only. This log never holds your values.'), entries.length ? h('table', {}, ...entries.slice(0, 25).map(e => h('tr', {}, h('td', {}, fmtDate(e.at)), h('td', {}, `${e.action}${e.kind ? ' ' + e.kind : ''}${e.n != null ? ' ×' + e.n : ''}`), h('td', { class: 'dim' }, e.agent ? `${e.agent} (agent)` : e.via)))) : h('p', { class: 'dim' }, 'Nothing yet.')));
 }
@@ -455,10 +455,10 @@ async function start() {
     const o = await api('/api/overview'); state.profile = o.profile;
     if (!o.profile.notice_at) { tabs.replaceChildren(); const msg = h('div');
       view.replaceChildren(h('section', {}, h('h2', {}, 'Before you start: how your health data is handled'),
-        h('p', {}, 'Verdant keeps your records encrypted on your own server, and only you can read them here.'),
+        h('p', {}, 'Rootwell keeps your records encrypted on your own server, and only you can read them here.'),
         h('p', {}, 'When you chat with your health assistant, some of your health data (weights, body measurements, trends) is processed by the AI service the assistant runs on. That is usually a cloud provider such as OpenAI, Google or Anthropic, depending on how your administrator set it up.'),
         h('p', {}, 'KORA removes obvious personal details (names, addresses, phone numbers, emails, ID and card numbers) from what you type before it goes to a cloud service. This is a safety net and can miss things, so please don’t type identifying details yourself. Your records hold measurements, not your name or address.'),
-        h('p', { class: 'dim' }, 'Verdant is wellness support, not medicine. You can export or delete everything at any time under “You & privacy”.'),
+        h('p', { class: 'dim' }, 'Rootwell is wellness support, not medicine. You can export or delete everything at any time under “You & privacy”.'),
         h('button', { class: 'act', onclick: async () => { try { await api('/api/profile', 'PUT', { notice: true }); go('overview'); } catch (e) { msg.replaceChildren(note(e.message, true)); } } }, 'I understand, continue'), msg));
       return; }
   } catch { /* fall through: the tabs show their own errors */ }
