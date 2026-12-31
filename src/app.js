@@ -1,5 +1,6 @@
-// Verdant's HTTP surface: Module API v1 plus the person's own pages and API. Every route below the open ones requires KORA's
-// signed assertion, and everything is keyed by the token's `sub`: no header, query or body field is ever believed about who is asking.
+// Rootwell's HTTP surface: Module API v1 plus the person's own pages and API. There are two ways in below the open routes: the
+// platform's signed assertion (KORA or KAIROS), or, on Rootwell's own address, the shared login (login.js). Everything is keyed by the
+// person either one names: no other header, query or body field is ever believed about who is asking. Agent tools need the assertion.
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -18,14 +19,16 @@ const DAYRE = /^\d{4}-\d{2}-\d{2}$/;
 const DAYMS = 86400000, PREVIEW_MS = 15 * 60000, MAX_BODY = 3 * 1024 * 1024;
 
 export const manifestFor = id => ({
-  id, name: 'Verdant', version: '1.2.1-Apple', codename: 'Apple', contract: 'module-api/1',
-  switchWords: ['talk about my health', 'review my health data', 'my health data', 'my health', 'health records', 'open my health'],
+  id, name: 'Rootwell', version: '1.2.2-Apple', codename: 'Apple', contract: 'module-api/1',
+  switchWords: ['talk about my health', 'review my health data', 'my health data', 'my health', 'health records', 'open my health', 'root well', 'open root well', 'open verdant'],
   description: 'Health and wellness records: weight, body composition, body measurements, sleep, heart rate, activity and lab results. Wellness support, not medicine.',
-  scopes: [{ name: 'health:read', description: 'Read your health records and summary' }, { name: 'health:write', description: 'Add health records for you' }],
+  scopes: [{ name: 'health:read', description: 'Read your health records and summary' }, { name: 'health:write', description: 'Add health records for you' }, { name: 'suggestions:read', description: 'Read the suggestions saved for you and what you decided' }, { name: 'suggestions:write', description: 'Save suggestions for you to accept, dismiss or snooze' }],
   tools: [
     { name: 'get_summary', description: 'A summary of the person’s recent health records: latest values, 7 and 30 day averages and changes, with estimates labelled. When there are lab results it includes `labs`: which tests are outside the lab’s own range and how they moved since the previous report. Describe and compare; never diagnose.', scopes: ['health:read'], parameters: { type: 'object', properties: {} } },
     { name: 'list_records', description: 'List the person’s records, newest first.', scopes: ['health:read'], parameters: { type: 'object', properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, days: { type: 'integer', minimum: 1, maximum: 365 }, limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
     { name: 'add_record', description: 'Add one record for the person. weight {kg}; measure {waist_cm, hip_cm, chest_cm, neck_cm, thigh_cm, bicep_cm}; body {fat_pct, water_pct, muscle_kg, bone_kg, protein_pct, visceral, bmr_kcal, body_age}; sleep {minutes, deep_minutes, rem_minutes}; heart {bpm} with context resting|active|other; activity {steps, active_minutes, calories}; lab {total_chol, ldl, hdl, triglycerides, glucose, a1c, egfr, creatinine, sodium, potassium, alt, ast, wbc, hemoglobin, platelets, vit_d, tsh, crp and other common blood tests, in the units US labs print} dated by day, with optional ref {test: [low, high, 1 if high is exclusive]} copied from the report. Weights are in kilograms. Only record what the person actually told you.', scopes: ['health:write'], parameters: { type: 'object', required: ['kind', 'values'], properties: { kind: { type: 'string', enum: Object.keys(KINDS) }, values: { type: 'object' }, day: { type: 'string', maxLength: 10 }, context: { type: 'string', enum: ['resting', 'active', 'other'] } } } },
+    { name: 'suggest', description: 'Save one wellness suggestion in Rootwell, where the person accepts, dismisses or snoozes it. Use it for a concrete step you just explained and they seemed open to. Never a diagnosis, a medicine or a dose. Look at list_suggestions first and don’t repeat one they dismissed.', scopes: ['suggestions:write'], parameters: { type: 'object', required: ['title', 'why'], properties: { title: { type: 'string', maxLength: 140 }, why: { type: 'string', maxLength: 600 } } } },
+    { name: 'list_suggestions', description: 'The suggestions saved for the person and what they decided about each, with their reason.', scopes: ['suggestions:read'], parameters: { type: 'object', properties: {} } },
   ],
   ui: { entry: '/' }, health: '/health',
 });
@@ -35,8 +38,10 @@ const readBody = req => new Promise((resolve, reject) => { let n = 0; const b = 
 const prefixOf = req => String(req.headers['x-forwarded-prefix'] || '').replace(/[^\w/-]/g, '').replace(/\/+$/, '');
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 
-export function createApp({ id = 'verdant', key = '', store, now = () => Date.now() }) {
-  const verify = makeVerifier({ id, key }), manifest = manifestFor(id);
+const plain = (title, body, action = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/app.css"></head><body><main><section><h2>${title}</h2><p>${body}</p>${action}</section></main></body></html>`;
+
+export function createApp({ id = 'verdant', key = '', keys = [key], login = null, store, now = () => Date.now() }) {
+  const checks = keys.filter(Boolean).map(k => makeVerifier({ id, key: k })), verify = (token, t) => { for (const c of checks) { const who = c(token, t); if (who) return who; } return null; }, manifest = manifestFor(id);
   const previews = new Map();   // token -> { sub, items, source, exp }
   const sweep = () => { for (const [t, p] of previews) if (p.exp < now()) previews.delete(t); };
   const files = { '/app.js': ['application/javascript; charset=utf-8', 'app.js'], '/app.css': ['text/css; charset=utf-8', 'app.css'], '/img/male.jpg': ['image/jpeg', 'img/male.jpg'], '/img/female.jpg': ['image/jpeg', 'img/female.jpg'] };
@@ -51,12 +56,23 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
       if (req.method === 'GET' && path === '/manifest.json') return send(res, 200, manifest);
       if (req.method === 'GET' && path === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
 
-      const who = verify(req.headers['x-kora-assertion'], now());
+      let who = null;
+      if (req.headers['x-kora-assertion'] === undefined && login?.isHere(req)) {      // Rootwell's own address
+        if (req.method === 'GET' && path === '/app.css') { res.writeHead(200, { 'content-type': files[path][0], 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); return res.end(readFile('app.css')); }
+        if (req.method !== 'GET' && req.headers.origin !== login.here.slice(0, -1)) return send(res, 403, { error: 'Do this from Rootwell itself.' });      // another site in the same browser can't act for the person
+        const page = (status, title, text, action) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP, 'cache-control': 'no-store' }); res.end(plain(title, text, action)); };
+        const { state, person } = await login.who(req), asPage = req.method === 'GET' && !path.startsWith('/api/');
+        if (req.method === 'POST' && path === '/logout') { const ok = await login.signOut(req); return send(res, ok ? 200 : 502, ok ? { ok: true, next: login.signIn } : { error: 'Signing out didn’t work. Try again in a minute.' }); }
+        if (state === 'out') { if (!asPage) return send(res, 401, { error: 'You’re signed out. Reload to sign in again.' }); res.writeHead(303, { location: login.signIn, 'cache-control': 'no-store' }); return res.end(); }
+        if (state === 'refused') return asPage ? page(403, 'Rootwell is off for this account', 'Ask the administrator to turn it on in KAIROS, under Access and accounts.') : send(res, 403, { error: 'Rootwell is off for this account.' });
+        if (state !== 'in') return asPage ? page(503, 'The sign-in service isn’t answering', 'It may be restarting. Try again in a minute.', '<p><a href="/">Try again</a></p>') : send(res, 503, { error: 'The sign-in service isn’t answering. Try again in a minute.' });
+        who = person;
+      } else who = verify(req.headers['x-kora-assertion'], now());
       if (!who) return send(res, 401, { error: 'A valid KORA assertion is required.' });
-      const sub = who.sub;
+      const sub = who.sub, by = String(who.agent || '').slice(0, 64) || null;
 
       if (req.method === 'GET' && path === '/') {
-        const html = readFile('index.html').replaceAll('__PREFIX__', prefixOf(req)).replace('__NAME__', '');
+        const html = readFile('index.html').replaceAll('__PREFIX__', prefixOf(req)).replace('__NAME__', '').replace('__DIRECT__', who.direct ? '1' : '');
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         return res.end(html);
       }
@@ -68,21 +84,28 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
         const spec = manifest.tools.find(t => t.name === tool);
         if (!spec) return send(res, 404, { error: 'No such tool.' });
         if (!who.agent || !spec.scopes.every(s => (who.scopes || []).includes(s))) return send(res, 403, { error: 'That scope hasn’t been agreed to.' });
-        if (!store.getProfile(sub).notice_at) return send(res, 403, { error: 'The person hasn’t read and accepted Verdant’s notice about cloud processing yet. Ask them to open Verdant and accept it; until then, don’t guess at their data.' });
+        if (!store.getProfile(sub).notice_at) return send(res, 403, { error: 'The person hasn’t read and accepted Rootwell’s notice about cloud processing yet. Ask them to open Rootwell and accept it; until then, don’t guess at their data.' });
         const args = JSON.parse((await readBody(req)) || '{}').args || {};
-        if (tool === 'get_summary') { const s = summarize(view(sub, null, 120, 3000), { now: now(), profile: store.getProfile(sub) }); if (store.counts(sub).lab) s.labs = analyzeLabs(view(sub, 'lab', 3650, 500)); store.audit(sub, 'read', 'summary', null, 'agent'); return send(res, 200, s); }
+        if (tool === 'get_summary') { const s = summarize(view(sub, null, 120, 3000), { now: now(), profile: store.getProfile(sub) }); if (store.counts(sub).lab) s.labs = analyzeLabs(view(sub, 'lab', 3650, 500)); store.audit(sub, 'read', 'summary', null, 'agent', null, by); return send(res, 200, s); }
         if (tool === 'list_records') {
           if (args.kind && !KINDS[args.kind]) return send(res, 400, { error: 'Unknown kind.' });
           const rs = view(sub, args.kind, Math.min(Math.max(args.days | 0 || 30, 1), 365), Math.min(Math.max(args.limit | 0 || 30, 1), 100));
-          store.audit(sub, 'read', args.kind || 'all', rs.length, 'agent');
+          store.audit(sub, 'read', args.kind || 'all', rs.length, 'agent', null, by);
           return send(res, 200, { records: rs.map(r => ({ kind: r.kind, ts: r.ts, day: r.day, source: r.source, values: r.values })), note: DISCLAIMER });
         }
         if (tool === 'add_record') {
           const out = normalize({ kind: args.kind, day: args.day, context: args.context, values: args.values, ref: args.ref }, now());
           if (!out.ok) return send(res, 400, { error: out.reason });
-          const r = store.addMany(sub, [out.item], 'agent', 'agent');
+          const r = store.addMany(sub, [out.item], 'agent', 'agent', by);
           return send(res, 200, { ok: true, added: r.added, duplicate: r.duplicates > 0 });   // an agent never overwrites what the person or their device recorded
         }
+        if (tool === 'suggest') {
+          const title = String(args.title || '').trim().slice(0, 140), why = String(args.why || '').trim().slice(0, 600);
+          if (!title || !why) return send(res, 400, { error: 'Give a title and why it would help.' });
+          const r = store.suggest(sub, { title, why }, by, now());
+          return r.error ? send(res, 409, { error: r.error }) : send(res, 200, { ok: true, saved: true, note: 'It is on their Overview page in Rootwell. They decide.' });
+        }
+        if (tool === 'list_suggestions') { const all = store.suggestions(sub, now()); store.audit(sub, 'read', 'suggestions', all.length, 'agent', null, by); return send(res, 200, { suggestions: all.map(({ id, ...s }) => s) }); }
       }
 
       // ---- the person's own API ----
@@ -163,7 +186,7 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
         // Scheduled sync from the phone (KORA Android app). Off unless the person switched it on. No preview: it only ever ADDS readings that are not
         // already held (never replaces), so "undo the last sync" can put things back exactly, for 24 hours.
         if (req.method === 'POST' && path === '/api/sync/device') {
-          if (profile.sync_on !== true) return send(res, 403, { error: 'Sync is off. Switch it on in Verdant, on the Profile page.', off: true });
+          if (profile.sync_on !== true) return send(res, 403, { error: 'Sync is off. Switch it on in Rootwell, on the Profile page.', off: true });
           const raw = Array.isArray(body.records) ? body.records : null; if (!raw) return send(res, 400, { error: 'No records.' });
           if (raw.length > 5000) return send(res, 400, { error: 'Too many records at once.' });
           const items = [], seen = new Set();
@@ -215,6 +238,13 @@ export function createApp({ id = 'verdant', key = '', store, now = () => Date.no
         }
 
         if (req.method === 'GET' && path === '/api/export') return send(res, 200, { exportedAt: new Date(now()).toISOString(), app: 'verdant', ...store.exportAll(sub) }, { 'content-disposition': 'attachment; filename="verdant-export.json"' });
+        if (req.method === 'GET' && path === '/api/suggestions') return send(res, 200, { suggestions: store.suggestions(sub, now()) });
+        const sug = /^\/api\/suggestions\/([\w-]{8,64})$/.exec(path);
+        if (req.method === 'PUT' && sug) {
+          if (!['accepted', 'dismissed', 'snoozed'].includes(body.status)) return send(res, 400, { error: 'Accept, dismiss or snooze it.' });
+          const days = Math.min(Math.max(body.days | 0 || 7, 1), 90);
+          return store.decide(sub, sug[1], { status: body.status, reason: String(body.reason || '').trim().slice(0, 300), until: body.status === 'snoozed' ? new Date(now() + days * DAYMS).toISOString() : null }, now()) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'No such suggestion.' });
+        }
         if (req.method === 'GET' && path === '/api/audit') return send(res, 200, { entries: store.auditFor(sub) });
         if (req.method === 'DELETE' && path === '/api/me') {
           if (body.confirm !== 'delete my data') return send(res, 400, { error: 'Type “delete my data” to confirm.' });
